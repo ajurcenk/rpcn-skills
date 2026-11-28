@@ -9,6 +9,7 @@ companions: [_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/archit
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Existing pipelines
@@ -84,6 +85,8 @@ A developer with a hand-written pipeline gets a note that describes it, and chan
 - architecture — `_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md`: AD-2, AD-6, AD-7, AD-8, AD-15
 
 ## Notes
+
+- Decision (2026-11-28, user): epic closed as done. The closure check ran against the evidence: Done when and R1–R6 are met, with three passing records and CI green on `1a8bb56`. The retrospective `epic-existing-pipelines-retrospective.md` gives the verdict accepted-with-open-items. Its open items are F7 (AD-6, for the architect) and the deferred, untracked F1, F4, F2, F3, F5, F9 and F6.
 
 - Decision (2026-11-25, user): staleness, option (a). Describe mode names the pipeline in Purpose and leaves it out of `inputs`, so a later Author change doesn't make the note stale. Option (b), letting Author refresh `inputs` (a `design@1` change), was declined. So was (c), a re-describe after every change.
 - Decision (2026-11-25, user): the headless proposal uses a new, small `change@1` format. It reuses the test report's Proposed-changes items and the shared hand-off header. A test-report-shaped file written by Author was declined, because it blurs who produced what.
