@@ -7,7 +7,7 @@ covers: [R10, R11, R18]
 sources: []
 companions: [_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md]
 after: []
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -20,6 +20,24 @@ Keeps the version 1 skills accurate over time. References regenerate for each RP
 ## Outcome
 
 Developers can trust that the skills match the current RPCN release and know real pitfalls (initiative R10, R11, R18).
+
+## Requirements
+
+- R1 (parent R11; AD-11, AD-5): `tools/gen_refs.py` writes a component index for the newest pin into `tools/shared/generated/`. The index gives each category's components with their status (`stable`, `beta`, `experimental` or `deprecated`), and the components removed since the floor. Nobody edits it by hand. It is met when two runs on the same pin give identical bytes, and CI's drift check fails a hand edit.
+- R2 (parent R11; AD-11): the validator scans every SKILL.md, hand-written reference and eval prompt, and fails on a deprecated or removed component (from the index) used as a component: in backticks, fenced code or YAML keys. Plain prose never matches. It is met by validator tests: `` `kafka` `` in a code span fails, and the two "Kafka Connect" trigger negatives pass.
+- R3 (parent R18; AD-12): every SKILL.md carries `metadata.rpcn-refs-version`, and `rpcn_check`'s `REFS_VERSION` holds the same pin. The validator fails a `plugin-version` that differs from `.claude-plugin/plugin.json`, and an `rpcn-refs-version` that differs from the index's pin. It is met by validator tests and a green CI.
+- R4 (parent R18; AD-12): each skill warns before using its references when `rpcn_check binary` reports `newer_than_refs: true`, naming both versions. It is met by a scenario per skill whose refs stamp is older than the binary.
+- R5 (parent R11; AD-14): a weekly CI job detects a new RPCN release. It regenerates the index, rolls the newest pin in `tools/rpcn_versions.txt`, and opens a pull request it never merges. It is met by a dry run against a faked newer release that shows the branch's regenerated index and rolled pin.
+- R6 (parent R18; AD-12): a release tool, run from a green `main`, makes a stamp commit (every SKILL.md's `plugin-version` and `rpcn-refs-version`) and tags it `v<version>`. `retired.toml` stays the list of names never reused. It is met by a run on a test checkout: the validator passes and the tag is on the stamp commit.
+- R7 (parent R10; AD-11, AD-15): each skill has `references/failure-modes.md` with at least one entry. An entry has a Symptom, a Cause, a Fix, a Source (a `redpanda-data/connect` GitHub issue URL) and Fixed in (an RPCN version, or "open"). A tool proposes candidates from the repository's closed bug issues, and the user picks. Each entry's behaviour claim has a `SOURCES.md` row proved on 4.100.0 and the newest pin. It is met when the validator checks the entry shape and every version 1 skill has an entry.
+
+## Constraints
+
+- CI holds no Claude credentials, and evals run locally. Every change under `skills/` carries a passing eval record (AD-14), the weekly job's pull request included: the maintainer runs it.
+- The index is built from the newest pin only (AD-5). Skills keep asking the installed binary for components and fields: the index serves the checks, not the skills.
+- Shared files reach the skills only through `tools/shared` and `sync_shared` (AD-2).
+- Every SKILL.md stays at or under 4,803 characters, and every description at or under 1,024. Today rpcn-author has 154 characters of room, rpcn-design 178 and rpcn-test 68, so the R4 warning is short or lives in a reference.
+- Records run 2 times per case. Agent sessions run on the newest pin, and checks run on both pins.
 
 ## Done when
 
@@ -41,4 +59,9 @@ Developers can trust that the skills match the current RPCN release and know rea
 
 ## Notes
 
+- Decision (2026-11-28, user): the weekly pin-roll pull request gets its eval record from the maintainer, who runs `run_evals.py` locally. Generated files stay in the skills hash.
+- Decision (2026-11-28, user): the generated references are an index for checks only. The validator's scan and `rpcn_check`'s `refs_version` read it; skills keep asking the binary. An offline skill reference was declined.
+- Decision (2026-11-28, user): failure modes are curated by a tool proposing closed bug issues, and the user picks (hitl). Hand-picking only was declined.
+- Decision (2026-11-28, user): the deprecated scan matches only code spans, fenced code and YAML keys. An allowlist was declined.
+- Decision (2026-11-28, user): nine stories, with story 1 (`gen_refs` and `REFS_VERSION`) as the tracer and the weekly job next as the least certain. Records are grouped: story 1 alone, stories 4 and 5 together, stories 8 and 9 together. Stories 2, 3, 6 and 7 change only `tools/` and CI, so they need no record of their own.
 - AD-11's deprecated-component scan must not flag the plain phrase "Kafka Connect" in two trigger negatives, or must exempt them: `evals/rpcn-test__miss_kafka_connect/prompt.md` (deferred from story 1.7) and `evals/rpcn-author__miss_kafka_connect/prompt.md` (deferred from story 2.4). Both are in `_bmad-output/initiative-rpcn-skills/deferred-work.md`; the second was handed here by epic 2's refactor sweep (2026-11-20).

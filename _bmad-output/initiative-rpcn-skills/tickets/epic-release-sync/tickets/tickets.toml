@@ -1,0 +1,101 @@
+# Epic 4, Release sync, versioning and failure modes: stories in build order.
+# Records are grouped: story 1 alone, stories 4 and 5, stories 8 and 9. Stories 2, 3, 6 and 7 change only tools/ and CI.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer: gen_refs writes the component index for the newest pin"
+description = "Adds tools/gen_refs.py. It writes tools/shared/generated/ from rpcn_check list (and the binary's component status) for the newest pin in tools/rpcn_versions.txt:\n- each category's components with their status;\n- the components removed since the floor (in 4.100.0, absent from the newest pin).\n\nThe output is deterministic and never hand-edited; CI fails on a drift between it and a fresh run.\n\nrpcn_check's REFS_VERSION is set to the index's pin and synced into every skill. binary's refs_version and newer_than_refs are then live, and the SCHEMA.md row is updated.\n\nIts own eval record (rpcn_check under skills/ changes)."
+verify = "On both pins, unit tests cover:\n- gen_refs twice on the same pin gives identical bytes;\n- a hand edit to the index fails the CI drift check;\n- rpcn_check binary reports refs_version = the newest pin, and newer_than_refs false on 4.100.0 and on the newest pin.\nThe eval record passes."
+covers = ["R1"]
+after = ["epic-validation-foundation", "epic-author-and-test", "epic-design", "epic-existing-pipelines"]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 2
+type = "story"
+title = "A weekly job opens a pin-roll pull request for a new RPCN release"
+description = "A scheduled GitHub Actions workflow, plus a tool it runs, that:\n- detects an RPCN release newer than the newest pin;\n- fetches and checks its binary (fetch_rpcn);\n- rolls the newest pin in tools/rpcn_versions.txt;\n- re-runs gen_refs and sync_shared;\n- opens a pull request with the change and a checklist line telling the maintainer to run run_evals.py locally and push the record.\n\nIt never merges and holds no Claude credentials. With no new release it does nothing. It changes no skill file itself (the pull request does)."
+verify = "Unit tests run the tool against a faked release list: a newer release gives a branch with the rolled pin and a regenerated index, and the pull request body has the record checklist; no newer release gives no branch. The workflow file passes actionlint (or a YAML check) and needs only contents and pull-requests write permissions."
+covers = ["R5"]
+after = [1]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 3
+type = "story"
+title = "The validator blocks deprecated and removed components"
+description = "validate_skills.py gains a deprecated scan over every SKILL.md, hand-written reference and eval prompt. It fails on a component the index marks deprecated or removed, used as a component: in backticks, fenced code or a YAML key. Plain prose never matches, so the two \"Kafka Connect\" trigger negatives pass with no allowlist. Generated files are not scanned."
+verify = "Validator tests:\n- `kafka` in a code span, in fenced YAML and as a YAML key each fail, naming the file and line;\n- \"Kafka Connect\" in evals/rpcn-test__miss_kafka_connect and evals/rpcn-author__miss_kafka_connect passes;\n- the real repo passes.\nCI runs it."
+covers = ["R2"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "SKILL.md stamps carry the refs version, and the validator checks them"
+description = "Every SKILL.md gains metadata.rpcn-refs-version, set to the index's pin. The validator fails:\n- a plugin-version that differs from .claude-plugin/plugin.json;\n- an rpcn-refs-version that differs from the index's pin or from rpcn_check's REFS_VERSION.\n\nThe record is shared with story 5."
+verify = "Validator tests cover each mismatch (plugin version, refs version against the index, refs version against REFS_VERSION), and the real repo passes. The shared eval record passes."
+covers = ["R3"]
+after = [1]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Each skill warns when the binary is newer than its references"
+description = "When rpcn_check binary reports newer_than_refs: true, each of rpcn-author, rpcn-design and rpcn-test says so before using its references, naming both versions, and goes on. Headless, the line also goes in open_questions. The rule lives in a short Step 1 line or in each skill's status-block reference (rpcn-test has 68 characters of room).\n\nThe record is shared with story 4."
+verify = "A scenario per skill on 4.117.0, run with a refs stamp older than the binary (for example a test copy whose REFS_VERSION is 4.100.0): the reply and open_questions name both versions, and the run still completes. The existing scenarios still pass. The shared eval record passes."
+covers = ["R4"]
+after = [4]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 6
+type = "story"
+title = "A release tool stamps and tags from a green main"
+description = "A release tool that:\n- refuses to run unless on main, clean, and with the last CI run green;\n- writes every SKILL.md's plugin-version and rpcn-refs-version from plugin.json and the index;\n- runs the validator and sync_shared;\n- makes the stamp commit and tags it v<version>.\n\nIt never pushes; the maintainer pushes the tag. retired.toml keeps its never-reuse rule, and the tool refuses a version already tagged."
+verify = "Unit tests on a temporary git checkout: a clean main gets the stamp commit and the v<version> tag on it, and the validator passes. A dirty tree, another branch, a red CI or a version already tagged is refused with its reason."
+covers = ["R6"]
+after = [4]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 7
+type = "story"
+title = "A mining tool proposes failure-mode candidates from GitHub issues"
+description = "A tool that lists candidate failure modes from closed bug issues in redpanda-data/connect, through gh. Each candidate has the issue URL, a symptom and fix drawn from the issue, the RPCN version that fixed it (or \"open\"), and which version 1 skill it fits (Author, Design or Test). It writes a candidates file for the user to pick from, and never writes a skill file."
+verify = "Unit tests against recorded gh output (no network): candidates have every field and a skill, issues without a fix are marked open, and duplicates are dropped. One real run is made by the user."
+covers = ["R7"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Curated failure-mode entries ship in every skill"
+description = "The user picks candidates from story 7's file, at least one per version 1 skill. Each becomes an entry in that skill's references/failure-modes.md: Symptom, Cause, Fix, Source (the issue URL) and Fixed in. Each behaviour claim gets a SOURCES.md row proved on 4.100.0 and the newest pin (AD-15).\n\nEach skill points to its file where the failure can show up. The validator checks the entry shape and that every version 1 skill has an entry.\n\nThe record is shared with story 9."
+verify = "Validator tests cover the entry shape and a skill with no entry failing. Every version 1 skill has at least one entry naming its issue, each claim has a SOURCES.md row, and the shared eval record passes."
+covers = ["R7"]
+after = [7, 3]
+hitl = true
+risk = "medium"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Refactor sweep"
+description = "Cleanup only, scoped at its start from the plans and review findings this epic deferred. Its record is shared with story 8 and closes the epic."
+verify = "All epic checks still pass after the cleanup."
+covers = []
+after = [1, 2, 3, 4, 5, 6, 7, 8]
+hitl = false
+risk = "low"
