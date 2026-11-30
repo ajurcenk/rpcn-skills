@@ -35,6 +35,13 @@ FORMATS = Path(__file__).resolve().parents[2] / "formats"
 FIXED_LINT_ARGS = ["lint", "--deprecated", "--skip-env-var-check"]
 # Fake binaries run with a PATH holding only fakes, so they call these by path.
 CAT = shutil.which("cat") or "/bin/cat"
+# REFS_VERSION is the newest pin (written by tools/gen_refs.py): the last line
+# of tools/rpcn_versions.txt.
+_TOOLS = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_TOOLS))
+import fetch_rpcn  # noqa: E402
+
+REFS_PIN = fetch_rpcn.read_versions(_TOOLS / "rpcn_versions.txt")[-1]
 SLEEP = shutil.which("sleep") or "/bin/sleep"
 
 
@@ -120,13 +127,15 @@ class CheckTestBase(unittest.TestCase):
             self.assertEqual(set(err), {"file", "line", "column", "message"})
             self.assertIsInstance(err["message"], str)
 
-    def assertBinaryData(self, out: dict, headless: bool = False) -> None:
+    def assertBinaryData(
+        self, out: dict, headless: bool = False, newer_than_refs: bool = False
+    ) -> None:
         self.assertEqual(
             out["data"],
             {
                 "plugin_version": "0.1.0",
-                "refs_version": None,
-                "newer_than_refs": False,
+                "refs_version": REFS_PIN,
+                "newer_than_refs": newer_than_refs,
                 "headless": headless,
             },
         )
@@ -146,6 +155,22 @@ class RpcnCheckTest(CheckTestBase):
         self.assertEqual(out["binary"], {"path": str(rpk), "version": "4.112.0"})
         self.assertEqual(out["errors"], [])
         self.assertBinaryData(out)
+
+    def test_newer_than_refs(self) -> None:
+        # refs_version is the newest pin; only a binary newer than it is flagged.
+        major, minor, _patch = (int(x) for x in REFS_PIN.split("."))
+        newer = f"{major}.{minor + 1}.0"
+        for version, flagged in (("4.100.0", False), (REFS_PIN, False), (newer, True)):
+            with self.subTest(version=version):
+                rpcn = fake_rpcn(self.path_dir, f"Version: v{version}")
+                code, out = self.run_check("binary")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out["binary"], {"path": str(rpcn), "version": version})
+                self.assertBinaryData(out, newer_than_refs=flagged)
+
+    def test_refs_version_matches_the_newest_pin(self) -> None:
+        text = SCRIPT.read_text()
+        self.assertIn(f'REFS_VERSION: str | None = "{REFS_PIN}"', text)
 
     def test_override_wins_over_path(self) -> None:
         fake_rpk(self.path_dir, "Version: 4.112.0")

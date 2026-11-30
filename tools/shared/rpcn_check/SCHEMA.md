@@ -56,7 +56,7 @@ The version is read from the `Version:` line of `--version`, with a leading
 ```json
 {
   "plugin_version": "0.1.0",
-  "refs_version": null,
+  "refs_version": "4.117.0",
   "newer_than_refs": false,
   "headless": false
 }
@@ -65,8 +65,8 @@ The version is read from the `Version:` line of `--version`, with a leading
 | Field | Type | Meaning |
 |---|---|---|
 | `plugin_version` | str | The plugin version this copy was stamped with; matches `.claude-plugin/plugin.json` |
-| `refs_version` | str \| null | The RPCN version the generated references were built from; `null` until references exist |
-| `newer_than_refs` | bool | `true` when the binary is newer than `refs_version`; always `false` while `refs_version` is `null` |
+| `refs_version` | str \| null | The RPCN version the generated references were built from: the newest pin, set by `tools/gen_refs.py` |
+| `newer_than_refs` | bool | `true` when the binary is newer than `refs_version`; `false` when it is the same or older, or while `refs_version` is `null` |
 | `headless` | bool | `true` when `RPCN_HEADLESS=1` or `EVAL_RPCN_HEADLESS=1` |
 
 `data` is filled even when `ok` is `false`, so a skill can still tell whether

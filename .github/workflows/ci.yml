@@ -45,10 +45,18 @@ jobs:
           test -n "$joined" || { echo "fetch_rpcn printed no binaries" >&2; exit 1; }
           echo "binaries=$joined" >> "$GITHUB_OUTPUT"
 
+      - name: Generated references are current (drift check, AD-11)
+        run: uv run tools/gen_refs.py --check
+
       - name: rpcn_check tests (fake binaries and every tested version)
         env:
           RPCN_TEST_BINARIES: ${{ steps.fetch.outputs.binaries }}
         run: uv run tools/shared/rpcn_check/tests/test_rpcn_check.py
+
+      - name: gen_refs tests (fake binaries and the real pins)
+        env:
+          RPCN_TEST_BINARIES: ${{ steps.fetch.outputs.binaries }}
+        run: uv run tools/tests/test_gen_refs.py
 
       - name: sync_shared tests
         run: uv run tools/tests/test_sync_shared.py
