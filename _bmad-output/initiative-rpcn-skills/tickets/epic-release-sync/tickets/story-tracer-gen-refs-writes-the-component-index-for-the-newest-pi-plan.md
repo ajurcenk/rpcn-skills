@@ -3,7 +3,7 @@ title: 'Tracer: gen_refs writes the component index for the newest pin'
 type: 'feature'
 ticket: '1'
 created: '2026-11-28'
-status: 'built'
+status: 'done'
 baseline_revision: 'cafde622c1a24dc0385837b84a95351bb05ff563'
 route: 'full'
 route_source: 'auto'
@@ -106,3 +106,5 @@ context:
 - `RPCN_TEST_BINARIES=<abs 4.100.0>:<abs 4.117.0> uv run --with pytest pytest tools/shared/rpcn_check/tests tools/tests -q`: expected all pass.
 - `uv run tools/gen_refs.py --check`, `uv run tools/sync_shared.py --check` and `uv run tools/validate_skills.py`: expected exit 0.
 - Smoke (implementer), from T, `--runs 1`: `rpcn-test__lint_broken` and `rpcn-author__design_note` (every scenario runs `binary` first). Expected: pass. The eval record runs after review.
+- **Pushed:** `cafde62..74373c8`, 4.1 and its record `2026-11-30-04ac9200bc1f.json` (accuracy 1.0, 77 scenarios 2/2). CI run 46560811339 was green, including the new gen_refs drift and test steps.
+
