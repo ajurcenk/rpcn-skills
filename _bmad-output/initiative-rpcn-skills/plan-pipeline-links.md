@@ -3,7 +3,7 @@ title: 'rpcn_check links: a pipeline''s design note, test report and change prop
 type: 'feature'
 ticket: ''
 created: '2026-12-01'
-status: 'built'
+status: 'done'
 baseline_revision: 'db2b28f422db4a50a4e4cd8c2adc5b83eecacb29'
 route: 'full'
 route_source: 'auto'
@@ -124,3 +124,5 @@ Each file's state comes from the same logic as `hash --check`, refactored into a
 - `RPCN_TEST_BINARIES=<abs 4.100.0>:<abs 4.120.0> uv run --with pytest pytest tools/shared/rpcn_check/tests tools/tests -q`: expected all pass.
 - `uv run tools/sync_shared.py --check`, `uv run tools/validate_skills.py` and `uv run tools/gen_refs.py --check`: expected clean.
 - The eval record runs after review: `rpcn_check` under `skills/` changes.
+- **Pushed:** `db2b28f..19221df`, `links` and its record `2026-12-01-412ef7dc932a.json` (accuracy 1.0, 77 scenarios 2/2 on 4.120.0). CI run 46738408252 was green.
+
