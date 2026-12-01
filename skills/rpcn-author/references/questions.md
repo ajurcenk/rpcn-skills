@@ -39,7 +39,7 @@ passes with a made-up value:
   (`meta error = error()`), never a `mapping` with `root = this`: on a
   non-JSON payload that mapping fails and the metadata is lost.
 
-These facts are proved on both pins, 4.100.0 and 4.117.0, each by a
+These facts are proved on both pins, 4.100.0 and 4.120.0, each by a
 `RealBinaryCommandsTest` test with a `SOURCES.md` row:
 
 - the `.lowercase()` and `.string()` behaviour:
