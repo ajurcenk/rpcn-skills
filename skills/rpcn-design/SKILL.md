@@ -46,7 +46,9 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py hash --check <note>
 ```
 
 - Exit 2, not found: no note yet, go on. A named existing pipeline
-  and a request for its design: `references/describe.md`.
+  and a request for its design: `references/describe.md`. A named
+  pipeline that doesn't exist: design from the request (headless: a
+  `draft` with `[blocking]` items, never `blocked`).
 - Other exit 2: stop as Step 1 says.
 - Else a note exists. A request to change it (update, revise, re-run,
   a stated change) follows `references/rerun.md`. Else write nothing:
