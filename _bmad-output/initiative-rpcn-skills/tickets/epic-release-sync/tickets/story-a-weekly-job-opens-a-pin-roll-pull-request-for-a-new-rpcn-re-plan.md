@@ -3,7 +3,7 @@ title: 'A weekly job opens a pin-roll pull request for a new RPCN release'
 type: 'feature'
 ticket: '2'
 created: '2026-11-30'
-status: 'built'
+status: 'done'
 baseline_revision: '3f591c4b00566d75b152fedf7935867651c98633'
 route: 'full'
 route_source: 'auto'
@@ -123,3 +123,5 @@ The pull request uses `GITHUB_TOKEN`. The maintainer turns on the repository set
 - `uv run tools/tests/test_pin_roll.py`: expected all pass, offline.
 - `uv run tools/validate_skills.py` and `uv run tools/sync_shared.py --check`: expected clean, with `skills/` unchanged.
 - Acceptance dry run (orchestrator, 2026-12-01): `uv run tools/pin_roll.py --dry-run` found v4.120.0 against the newest pin 4.117.0, printed the branch, files and checklist, and changed nothing. The pins are still 4.100.0 and 4.117.0.
+- **Pushed:** `74373c8..b36f535`. CI run 46673345415 was green, and the `Pin roll` workflow is registered and active. The maintainer turned on "Allow GitHub Actions to create and approve pull requests" (2026-12-01; the API shows `can_approve_pull_request_reviews: true`). The first real run is expected to open `pin-roll/v4.120.0`.
+
