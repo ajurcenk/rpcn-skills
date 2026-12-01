@@ -1332,6 +1332,290 @@ class HashTest(CheckTestBase):
 
 
 
+class LinksTest(CheckTestBase):
+    """`links`: a pipeline's design note, test report and change proposal. No binary on PATH."""
+
+    PIPE = "input:\n  stdin: {}\n"
+    NOTE_BODY = (
+        "# orders: design note\n\n## Delivery and ordering\n\nAt-least-once.\n\n"
+        "## Open decisions\n\nNone.\n\n"
+        "## Deviations\n\n"
+        "| section | what | why | date | resolved |\n"
+        "|---|---|---|---|---|\n"
+        "| Delivery and ordering | `max_in_flight: 8` reorders posts | Throughput | 2026-10-23 | no |\n"
+        "| Error handling | No DLQ yet \\| logs only | First cut | 2026-10-20 | yes |\n"
+    )
+    REPORT_BODY = (
+        "# orders: test report\n\n## Summary\n\n**Verdict:** pass\n\n"
+        "- Lint: 0 errors\n- Design check: 2 ok, 1 deviation-recorded, 0 mismatch\n\n"
+        "## Design check\n\n"
+        "| section | finding | result |\n"
+        "|---|---|---|\n"
+        "| Error handling | Retries 3 times, then `fallback` | ok |\n"
+        "| Delivery and ordering | `max_in_flight: 8` reorders posts | deviation-recorded |\n"
+        "| Idempotency | Keeps `id` | ok |\n\n"
+        "## Proposed changes\n\nNone.\n"
+    )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = Path(self._tmp.name) / "work"
+        self.work.mkdir()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.work / name
+        path.write_text(text)
+        return path
+
+    def links(self, pipeline: str | Path, cwd: str | Path | None = None) -> tuple[int, dict]:
+        code, out = self.run_check("links", str(pipeline), cwd=cwd)
+        self.assertEnvelope(out, "links")
+        self.assertIsNone(out["binary"])
+        self.assertEqual(out["ok"], code == 0, out)
+        return code, out
+
+    def note(self, status: str = "ready", body: str | None = None) -> Path:
+        return self.write(
+            "orders.design.md",
+            handoff([], artifact="design", fmt="design@1", status=status,
+                    body=self.NOTE_BODY if body is None else body),
+        )
+
+    def report(self, pipeline: str = "orders.yaml", digest: str | None = None) -> Path:
+        note = (self.work / "orders.design.md").read_text()
+        return self.write(
+            "orders.test-report.md",
+            handoff([(pipeline, digest or sha(self.PIPE)), ("orders.design.md", sha(note))],
+                    body=self.REPORT_BODY),
+        )
+
+    def assertMissing(self, entry: dict, name: str) -> None:
+        self.assertEqual(entry["state"], "missing", entry)
+        self.assertEqual(entry["file"], str(self.work / name))
+        self.assertEqual(entry["reasons"], [])
+        self.assertIsNone(entry["error"])
+        self.assertIsNone(entry["check"])
+
+    def test_all_present_in_line(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.note()
+        self.report()
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["errors"], [])
+        data = out["data"]
+        self.assertEqual(data["pipeline"], str(self.work / "orders.yaml"))
+        self.assertEqual(data["name"], "orders")
+        design = data["design"]
+        self.assertEqual(design["state"], "ready", design)
+        self.assertEqual(design["reasons"], [])
+        self.assertEqual(design["check"]["artifact"], "design")
+        self.assertEqual(design["check"]["status"], "ready")
+        self.assertEqual(
+            design["deviations"],
+            [
+                {"section": "Delivery and ordering", "what": "`max_in_flight: 8` reorders posts",
+                 "why": "Throughput", "date": "2026-10-23", "resolved": "no"},
+                {"section": "Error handling", "what": "No DLQ yet | logs only",
+                 "why": "First cut", "date": "2026-10-20", "resolved": "yes"},
+            ],
+        )
+        self.assertEqual(design["open"], 1)
+        report = data["test_report"]
+        self.assertEqual(report["state"], "ready", report)
+        self.assertEqual(report["verdict"], "pass")
+        self.assertTrue(report["pipeline_current"])
+        self.assertEqual(
+            [(r["section"], r["result"]) for r in report["design_check"]],
+            [("Error handling", "ok"), ("Delivery and ordering", "deviation-recorded"),
+             ("Idempotency", "ok")],
+        )
+        self.assertEqual(report["design_check_summary"], "2 ok, 1 deviation-recorded, 0 mismatch")
+        self.assertMissing(data["change"], "orders.change.md")
+        self.assertFalse(data["change"]["pipeline_current"])
+
+    def test_check_data_is_hash_check_data(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.note()
+        report = self.report()
+        _, out = self.links(self.work / "orders.yaml")
+        _, hashed = self.run_check("hash", "--check", str(report))
+        self.assertEqual(out["data"]["test_report"]["check"], hashed["data"])
+
+    def test_pipeline_edited_after_the_test(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.note()
+        self.report()
+        self.write("orders.yaml", self.PIPE + "output:\n  stdout: {}\n")
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        report = out["data"]["test_report"]
+        self.assertEqual(report["state"], "not_ready", report)
+        self.assertFalse(report["pipeline_current"])
+        self.assertEqual(report["check"]["inputs"][0]["state"], "changed")
+        self.assertTrue(any("orders.yaml" in r and "changed" in r for r in report["reasons"]), report)
+        self.assertEqual(out["data"]["design"]["state"], "ready")
+
+    def test_only_a_pipeline(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        code, out = self.links("orders.yaml", cwd=self.work)
+        self.assertEqual(code, 0, out)
+        data = out["data"]
+        for key, name in (("design", "orders.design.md"), ("test_report", "orders.test-report.md"),
+                          ("change", "orders.change.md")):
+            self.assertEqual(data[key]["state"], "missing", data[key])
+            self.assertEqual(data[key]["file"], name)
+        self.assertIsNone(data["design"]["deviations"])
+        self.assertIsNone(data["design"]["open"])
+        self.assertIsNone(data["test_report"]["design_check"])
+        self.assertIsNone(data["test_report"]["design_check_summary"])
+        self.assertIsNone(data["test_report"]["verdict"])
+        self.assertFalse(data["test_report"]["pipeline_current"])
+
+    def test_draft_note(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.note(status="draft", body=self.NOTE_BODY.replace("None.", "- [blocking] Which topic?", 1))
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        design = out["data"]["design"]
+        self.assertEqual(design["state"], "not_ready", design)
+        self.assertEqual(design["reasons"], ["status is 'draft', not 'ready'"])
+        self.assertEqual(design["check"]["status"], "draft")
+        self.assertEqual(design["open"], 1)
+
+    def test_bad_header(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.write("orders.test-report.md", "---\nartifact test-report\n---\n")
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        report = out["data"]["test_report"]
+        self.assertEqual(report["state"], "malformed", report)
+        self.assertEqual(report["error"]["line"], 2)
+        self.assertIn("bad hand-off header", report["error"]["message"])
+        self.assertIsNone(report["check"])
+        self.assertIsNone(report["design_check"])
+        self.assertFalse(report["pipeline_current"])
+
+    def test_dangling_symlink_is_missing(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        (self.work / "orders.design.md").symlink_to(self.work / "gone.design.md")
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        self.assertMissing(out["data"]["design"], "orders.design.md")
+        self.assertIsNone(out["data"]["design"]["deviations"])
+
+    def test_directory_is_malformed(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        (self.work / "orders.test-report.md").mkdir()
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        report = out["data"]["test_report"]
+        self.assertEqual(report["state"], "malformed", report)
+        self.assertIn("is not a file", report["error"]["message"])
+        self.assertIsNone(report["check"])
+
+    def test_symlink_outside_the_folder_is_not_read(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        outside = Path(self._tmp.name) / "elsewhere.design.md"
+        outside.write_text(handoff([], artifact="design", fmt="design@1", body=self.NOTE_BODY))
+        (self.work / "orders.design.md").symlink_to(outside)
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        design = out["data"]["design"]
+        self.assertEqual(design["state"], "not_ready", design)
+        self.assertEqual(len(design["reasons"]), 1)
+        self.assertIn("symlink", design["reasons"][0])
+        self.assertIn("outside", design["reasons"][0])
+        self.assertIsNone(design["check"])
+        self.assertIsNone(design["deviations"])
+        self.assertIsNone(design["open"])
+
+    def test_symlink_inside_the_folder_is_read(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.write("notes.md", handoff([], artifact="design", fmt="design@1", body=self.NOTE_BODY))
+        (self.work / "orders.design.md").symlink_to("notes.md")
+        _, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(out["data"]["design"]["state"], "ready", out["data"]["design"])
+        self.assertEqual(out["data"]["design"]["open"], 1)
+
+    def test_pending_proposal(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.write(
+            "orders.change.md",
+            handoff([("orders.yaml", sha(self.PIPE))], artifact="change", fmt="change@1",
+                    body="# orders: change\n"),
+        )
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 0, out)
+        change = out["data"]["change"]
+        self.assertEqual(change["state"], "ready", change)
+        self.assertTrue(change["pipeline_current"])
+        self.assertEqual(change["check"]["artifact"], "change")
+
+    def test_proposal_first_input_not_the_pipeline(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.write("other.yaml", self.PIPE)
+        self.write(
+            "orders.change.md",
+            handoff([("other.yaml", sha(self.PIPE))], artifact="change", fmt="change@1"),
+        )
+        _, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(out["data"]["change"]["state"], "ready")
+        self.assertFalse(out["data"]["change"]["pipeline_current"])
+
+    def test_yml_pipeline(self) -> None:
+        self.write("orders.yml", self.PIPE)
+        self.note()
+        self.report(pipeline="orders.yml")
+        code, out = self.links(self.work / "orders.yml")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["data"]["name"], "orders")
+        self.assertEqual(out["data"]["design"]["state"], "ready")
+        self.assertEqual(out["data"]["design"]["file"], str(self.work / "orders.design.md"))
+        self.assertEqual(out["data"]["test_report"]["state"], "ready")
+        self.assertTrue(out["data"]["test_report"]["pipeline_current"])
+
+    def test_missing_pipeline(self) -> None:
+        code, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["data"], {})
+        self.assertEqual(len(out["errors"]), 1, out)
+        self.assertIn("not found", out["errors"][0]["message"])
+
+    def test_bad_name(self) -> None:
+        self.write("orders.json", "{}")
+        code, out = self.links(self.work / "orders.json")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["data"], {})
+        self.assertEqual(len(out["errors"]), 1, out)
+        self.assertIn(".yaml or .yml", out["errors"][0]["message"])
+
+    def test_bad_arguments(self) -> None:
+        code, out = self.run_check("links")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["command"], "links")
+        self.assertEqual(out["data"], {})
+
+    def test_writes_nothing(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        self.note()
+        self.report()
+        before = {p.name: p.read_bytes() for p in self.work.iterdir()}
+        self.links(self.work / "orders.yaml")
+        self.assertEqual({p.name: p.read_bytes() for p in self.work.iterdir()}, before)
+
+    def test_tables_inside_code_fences_are_skipped(self) -> None:
+        self.write("orders.yaml", self.PIPE)
+        body = (
+            "## Deviations\n\n```\n## Not a heading\n| x | y |\n```\n\n"
+            "| section | what | why | date | resolved |\n|---|---|---|---|---|\n\n## After\n"
+        )
+        self.note(body=body)
+        _, out = self.links(self.work / "orders.yaml")
+        self.assertEqual(out["data"]["design"]["deviations"], [])
+        self.assertEqual(out["data"]["design"]["open"], 0)
+
+
 # --- blobl, list, fields, run, test: fake binary ------------------------------
 
 _FAKE_TOOL = """\

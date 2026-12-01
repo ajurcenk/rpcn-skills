@@ -23,7 +23,7 @@ bumps `schema`.
 | `schema` | int | Always `1` for this version of the contract |
 | `ok` | bool | `true` only when the command succeeded |
 | `command` | str | The subcommand that ran; the raw first argument on a usage error, `""` when none was given |
-| `binary` | object \| null | `{"path": str, "version": str}` of the binary used; `null` when none was found or the arguments were bad, and always `null` for `hash` |
+| `binary` | object \| null | `{"path": str, "version": str}` of the binary used; `null` when none was found or the arguments were bad, and always `null` for `hash` and `links` |
 | `errors` | array | `[{"file": str\|null, "line": int\|null, "column": int\|null, "message": str}]`; `file` is `null` for errors not tied to a file |
 | `data` | object | The subcommand's result, shape below; `{}` on a usage error |
 
@@ -36,8 +36,8 @@ path, and the script runs it as `rpk connect`. `binary.version` has no leading
 | Code | When |
 |---|---|
 | 0 | `ok` is `true` |
-| 1 | A check failed: `lint` when the binary reports errors, `hash --check` when the hand-off is not ready, `blobl` when the mapping does not parse, a line failed or a sample's output differs, `fields` when the component does not exist, `run` when the binary exits non-zero or there is a runtime error, `test` when a case or target fails or no tests were found |
-| 2 | Usage or environment error: bad arguments, a missing input file, no binary, binary below 4.100.0, or a check that could not run (timeout, silent failure) |
+| 1 | A check failed (never for `links`, which exits 0 whatever the hand-off states are): `lint` when the binary reports errors, `hash --check` when the hand-off is not ready, `blobl` when the mapping does not parse, a line failed or a sample's output differs, `fields` when the component does not exist, `run` when the binary exits non-zero or there is a runtime error, `test` when a case or target fails or no tests were found |
+| 2 | Usage or environment error: bad arguments, a missing input file (for `links`, a missing pipeline or one not named `.yaml` or `.yml`), no binary, binary below 4.100.0, or a check that could not run (timeout, silent failure) |
 
 ## Binary lookup
 
@@ -226,6 +226,94 @@ not `key: value`, an unknown or repeated key, an empty value, a `status`
 outside `draft|ready|superseded`, an `inputs` item that is not exactly
 `  - file: <path>` then `    sha256: <64 lowercase hex>`, an absolute input
 path, and a missing required key (reported at the closing `---` line).
+
+## `links`
+
+```
+rpcn_check.py links <pipeline>
+```
+
+Reports a pipeline's hand-off files in one call, read-only: its design note,
+test report and change proposal, found only by naming convention (AD-6). For
+`<dir>/<name>.yaml` or `<dir>/<name>.yml` they are `<dir>/<name>.design.md`,
+`<dir>/<name>.test-report.md` and `<dir>/<name>.change.md`; nothing outside
+`<dir>/` is looked up, and no file is written. Each file's state comes from
+the same check as `hash --check`. The binary is never looked up, and `binary`
+is always `null`.
+
+`data`:
+
+```json
+{
+  "pipeline": "orders.yaml",
+  "name": "orders",
+  "design": {
+    "file": "orders.design.md",
+    "state": "ready",
+    "reasons": [],
+    "error": null,
+    "check": {"artifact": "design", "status": "ready", "format": "design@1", "…": "…"},
+    "deviations": [
+      {"section": "Delivery and ordering", "what": "The HTTP output uses `max_in_flight: 8`…",
+       "why": "The API needs parallel requests…", "date": "2026-10-23", "resolved": "no"}
+    ],
+    "open": 1
+  },
+  "test_report": {
+    "file": "orders.test-report.md",
+    "state": "ready",
+    "reasons": [],
+    "error": null,
+    "check": {"artifact": "test-report", "status": "ready", "verdict": "pass", "…": "…"},
+    "verdict": "pass",
+    "pipeline_current": true,
+    "design_check": [
+      {"section": "Error handling", "finding": "Retries 3 times, then `fallback` to `orders.dlq`", "result": "ok"}
+    ],
+    "design_check_summary": "2 ok, 1 deviation-recorded, 0 mismatch"
+  },
+  "change": {
+    "file": "orders.change.md",
+    "state": "missing",
+    "reasons": [],
+    "error": null,
+    "check": null,
+    "pipeline_current": false
+  }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `pipeline` | str | The pipeline path as given |
+| `name` | str | `<name>`: the pipeline's file name without `.yaml` or `.yml` |
+| `design`, `test_report`, `change` | object | One entry per hand-off file, fields below |
+| `*.file` | str | The hand-off path: the pipeline path with `.yaml` or `.yml` replaced by `.design.md`, `.test-report.md` or `.change.md` |
+| `*.state` | str | `missing`: no file. `ready`: `hash --check` would exit 0. `not_ready`: it would exit 1. `malformed`: it would exit 2 (a bad header, an unreadable or non-UTF-8 file, a path that is not a file, or an unreadable input). A dangling symlink is `missing`. A hand-off that is a symlink whose real path is outside `<dir>/` is `not_ready` with a reason saying so, is never read, and has `check` `null`; recorded inputs are still hashed as `hash --check` does, even outside `<dir>/`. `ready` means `hash --check` ready (header, inputs, status), not the format's Readiness list: a consumer must still check the file's Readiness list (for example, a `[blocking]` open decision) before treating it as usable |
+| `*.reasons` | array of str | For `not_ready`, the `message` of each `hash --check` error, in its order; `[]` otherwise |
+| `*.error` | object \| null | For `malformed`, `{"message": str, "line": int\|null}`: the `hash --check` error and its 1-based line; `null` otherwise |
+| `*.check` | object \| null | The `hash --check` `data`, unchanged (`artifact`, `status`, `format`, `format_known`, `inputs`, `ready`, `verdict`, `pipeline_ready`); `null` when `missing` or `malformed` |
+| `design.deviations` | array \| null | Every row of the note's `## Deviations` table, in order, as `{section, what, why, date, resolved}` (cells as written, an escaped `\|` unescaped); `[]` when the section or its table has no rows; `null` when `missing` or `malformed` |
+| `design.open` | int \| null | How many `deviations` say `resolved: no`; `null` when `deviations` is `null` |
+| `test_report.verdict` | str \| null | `check.verdict`; `null` when `check` is `null` |
+| `test_report.design_check` | array \| null | The rows of the report's `## Design check` table, as `{section, finding, result}`; `[]` for a `Not run` section or no section; `null` when `missing` or `malformed` |
+| `test_report.design_check_summary` | str \| null | The text after `Design check:` on that line in the `## Summary` section, for example `2 ok, 1 deviation-recorded, 0 mismatch` or `not run`; `null` when there is no such line |
+| `test_report.pipeline_current`, `change.pipeline_current` | bool | `true` only when the file's first input is this pipeline's file name (compared after path normalisation) and its `state` is `match` |
+
+Tables are read from Markdown headings `## <section>` outside code fences, up
+to the next `##` heading. The first table in the section counts; its header
+row and `|---|` separator are skipped, and each later row's cells map to the
+columns above by position (missing cells are `""`, extra cells are dropped).
+
+`errors` is `[]` whenever the pipeline exists; per-file problems are in each
+entry's `state`, `reasons` and `error`.
+
+**Exit codes:**
+
+| Code | When |
+|---|---|
+| 0 | The pipeline exists, whatever the hand-off states are |
+| 2 | The pipeline is missing or not a file, its name does not end in `.yaml` or `.yml`, or the arguments are bad. One error, with `file` the pipeline path (`null` for bad arguments), and `data` `{}` |
 
 ## Shared rules for `blobl`, `list`, `fields`, `run` and `test`
 
