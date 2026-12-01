@@ -10,7 +10,9 @@ do.
 Not describe mode, so the plain path as today:
 
 - the named pipeline doesn't exist (Read finds no file): design from the
-  request alone;
+  request alone, even when it says nothing about the flow. Headless, that
+  is a `draft` note whose open decisions are `[blocking]`, never `blocked`
+  with no note; it never claims to describe the missing file;
 - no pipeline is named ("write a design note for my pipeline");
 - a note exists: Step 2's rule (headless `blocked`; interactive asks
   whether to update it).
@@ -103,7 +105,8 @@ The config answers an ask (`questions.md`, "The four asks") this way:
    pick. A DLQ or a `retry` gives at-least-once, as `questions.md` infers
    it, written in Open decisions as `[non-blocking] Which delivery
    guarantee holds? Picked: at-least-once — failed writes are kept in
-   <the DLQ>.` (`orders.dlq`, by name). A failure path to a `drop` output
+   <the DLQ>.`, the DLQ named in backticks: `` …kept in `orders.dlq`. ``.
+   A failure path to a `drop` output
    gives `Picked: at-most-once — failed writes are dropped.` Delivery and
    ordering states the pick as a pick ("at-least-once, picked: see Open
    decisions"), and Error handling keeps pattern 1's fact: a failed write

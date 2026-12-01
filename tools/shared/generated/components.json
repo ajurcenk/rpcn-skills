@@ -167,6 +167,7 @@
       "parse_yaml": "stable",
       "patch": "stable",
       "pow": "stable",
+      "prune_empty": "experimental",
       "quote": "stable",
       "re_find_all": "stable",
       "re_find_all_object": "stable",
@@ -358,6 +359,7 @@
       "statsd": "stable"
     },
     "outputs": {
+      "aerospike": "beta",
       "amqp_0_9": "stable",
       "amqp_1": "stable",
       "arc": "stable",
@@ -573,7 +575,7 @@
   },
   "floor": "4.100.0",
   "generated_by": "tools/gen_refs.py",
-  "pin": "4.117.0",
+  "pin": "4.120.0",
   "removed_since_floor": {
     "bloblang-functions": [],
     "bloblang-methods": [],
