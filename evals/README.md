@@ -249,3 +249,29 @@ means changing the skill's description, which is a separate decision.
 
 About $0.07 and 7 s per run, so roughly $7.30 for the full 52 cases x 2 runs ($10.90 at 3).
 These evals run locally only, never in CI (CI holds no Claude credentials).
+
+## The weekly pin-roll pull request
+
+`.github/workflows/pin-roll.yml` runs `tools/pin_roll.py` every Monday and on
+demand (R5, AD-14). When Redpanda Connect publishes a release newer than the
+newest pin (drafts, prereleases and `-rc` tags never count), it replaces the
+newest pin in `tools/rpcn_versions.txt` (the floor stays), fetches and checks
+the binary, runs `tools/gen_refs.py`, pushes a `pin-roll/v<version>` branch
+and opens a pull request. It never merges, and it skips a version whose branch
+or open pull request already exists. `uv run tools/pin_roll.py --dry-run`
+prints the plan and changes nothing.
+
+The pull request's body is a checklist of what the job can't do:
+
+- run `uv run tools/run_evals.py` locally on the branch and push the passing
+  record, since `gen_refs`' sync changed `skills/`. A pull request opened with
+  `GITHUB_TOKEN` starts no CI run; that push starts it;
+- re-prove the `SOURCES.md` rows that cite the old pin on the new one;
+- update the tested-pin wording in `tools/shared/rpcn_check/SCHEMA.md` and
+  `skills/rpcn-author/references/questions.md` (then `tools/sync_shared.py`).
+
+Before the first run, turn on "Allow GitHub Actions to create and approve pull
+requests" (Settings -> Actions -> General -> Workflow permissions). With it
+off, the job pushes the branch and fails naming the setting; open the pull
+request by hand (`gh pr create --head pin-roll/v<version>`) or delete the
+branch and re-run.

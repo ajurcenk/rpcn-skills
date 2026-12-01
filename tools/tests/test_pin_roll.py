@@ -1,0 +1,553 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
+"""Unit tests for tools/pin_roll.py and .github/workflows/pin-roll.yml.
+
+Run: uv run tools/tests/test_pin_roll.py
+Offline: the release list is fixture JSON, the fetcher writes a fake binary,
+and git and `gh` go through a fake runner that records every call. gen_refs
+runs for real on a temporary repo tree with fake binaries.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parent.parent
+REPO_ROOT = TOOLS.parent
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pin-roll.yml"
+CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+sys.path.insert(0, str(TOOLS))
+import fetch_rpcn  # noqa: E402
+import pin_roll  # noqa: E402
+
+INDEX_REL = "tools/shared/generated/components.json"
+CHECK_REL = "tools/shared/rpcn_check/rpcn_check.py"
+CAT = shutil.which("cat") or "/bin/cat"
+RPCN_CHECK_STUB = (
+    'PLUGIN_VERSION = "0.1.0"\n'
+    'REFS_VERSION: str | None = "4.117.0"  # the newest pin, written by tools/gen_refs.py\n'
+)
+PR_URL = "https://github.com/example/rpcn-skills/pull/7"
+
+
+def release(tag: str, *, draft: bool = False, prerelease: bool = False) -> dict:
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "name": tag}
+
+
+NEWER = [
+    release("v4.119.0", draft=True),
+    release("v4.118.1-rc1"),
+    release("v4.118.1", prerelease=True),
+    release("v4.118.0"),
+    release("v4.117.0"),
+    release("v4.116.3"),
+]
+
+
+def json_full(version: str, inputs: dict[str, str]) -> dict:
+    return {
+        "version": version,
+        "inputs": [{"name": n, "status": s} for n, s in inputs.items()],
+        "outputs": [{"name": "drop", "status": "stable"}],
+    }
+
+
+class FakeRunner:
+    """Records git/gh calls; answers from a table of overrides."""
+
+    def __init__(self, overrides: dict[str, pin_roll.Proc] | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.overrides = overrides or {}  # "git push" -> the answer to any `git push ...`
+
+    def __call__(self, args: list[str]) -> pin_roll.Proc:
+        self.calls.append(list(args))
+        for prefix, proc in self.overrides.items():
+            if args[:len(prefix.split())] == prefix.split():
+                return proc
+        if args[:2] == ["git", "ls-remote"]:
+            return pin_roll.Proc(0, "")
+        if args[:3] == ["gh", "pr", "list"]:
+            return pin_roll.Proc(0, "[]")
+        if args[:2] == ["git", "status"]:
+            return pin_roll.Proc(0, "")
+        if args[:4] == ["git", "rev-parse", "--abbrev-ref", "HEAD"]:
+            return pin_roll.Proc(0, "main\n")
+        if args[:2] == ["git", "rev-parse"]:
+            return pin_roll.Proc(0, "0123456789abcdef\n")
+        if args[:3] == ["gh", "pr", "create"]:
+            return pin_roll.Proc(0, PR_URL + "\n")
+        return pin_roll.Proc(0, "")
+
+    def verbs(self) -> list[str]:
+        return [" ".join(c[:3]) if c[0] == "gh" else " ".join(c[:2]) for c in self.calls]
+
+
+class TreeCase(unittest.TestCase):
+    """A temporary repo: pins 4.100.0 and 4.117.0, their fake binaries, one skill."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "tools" / "shared" / "rpcn_check").mkdir(parents=True)
+        self.versions = self.root / "tools" / "rpcn_versions.txt"
+        self.versions.write_text("4.100.0\n4.117.0\n")
+        (self.root / CHECK_REL).write_text(RPCN_CHECK_STUB)
+        skill = self.root / "skills" / "rpcn-test"
+        skill.mkdir(parents=True)
+        (skill / "shared.txt").write_text("rpcn_check/rpcn_check.py scripts/rpcn_check.py\n")
+        (self.root / "SOURCES.md").write_text("| row | connect `v4.117.0` | proved on 4.100.0 and 4.117.0 |\n")
+        self.fake_binary("4.100.0", json_full("4.100.0", {"kafka": "stable", "old": "beta"}))
+        self.fake_binary("4.117.0", json_full("4.117.0", {"kafka": "deprecated"}))
+        self.fetched: list[str] = []
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def fake_binary(self, version: str, payload: dict) -> None:
+        folder = self.root / ".cache" / "rpcn" / version
+        folder.mkdir(parents=True, exist_ok=True)
+        data = folder / "list.json"
+        data.write_text(json.dumps(payload))
+        binary = folder / fetch_rpcn.BINARY_NAME
+        binary.write_text(
+            "#!/bin/sh\n"
+            'if [ "$1" = "list" ]; then\n'
+            f'  {CAT} "{data}"; exit 0\n'
+            "fi\n"
+            "exit 1\n"
+        )
+        binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+
+    def good_fetcher(self, version: str) -> Path:
+        self.fetched.append(version)
+        self.fake_binary(version, json_full(version, {"kafka": "deprecated", "new_thing": "beta"}))
+        return self.root / ".cache" / "rpcn" / version / fetch_rpcn.BINARY_NAME
+
+    def snapshot(self) -> dict[str, bytes]:
+        return {p.relative_to(self.root).as_posix(): p.read_bytes()
+                for p in self.root.rglob("*") if p.is_file() and ".cache" not in p.parts}
+
+    def roll(self, reply: object = NEWER, *, runner: FakeRunner | None = None,
+             fetcher=None, dry_run: bool = False, query=None, regen=None) -> tuple[dict, int, FakeRunner]:
+        runner = runner or FakeRunner()
+        result, code = pin_roll.run(
+            self.root,
+            dry_run=dry_run,
+            query=query or (lambda: reply),
+            fetcher=fetcher or self.good_fetcher,
+            regen=regen or pin_roll.regenerate,
+            runner=runner,
+        )
+        json.dumps(result)  # the CLI prints it
+        return result, code, runner
+
+
+class NewerReleaseTest(TreeCase):
+    def test_rolls_regenerates_pushes_and_opens_pr(self) -> None:
+        result, code, runner = self.roll()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["state"], "proposed")
+        self.assertEqual(result["release"], "4.118.0")  # not the draft, rc or prerelease
+        self.assertEqual(result["branch"], "pin-roll/v4.118.0")
+        self.assertEqual(result["pr_url"], PR_URL)
+        self.assertEqual(self.fetched, ["4.118.0"])  # the new pin only
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.118.0\n")
+        index = json.loads((self.root / INDEX_REL).read_text())
+        self.assertEqual((index["pin"], index["floor"]), ("4.118.0", "4.100.0"))
+        self.assertIn("new_thing", index["components"]["inputs"])
+        self.assertIn('REFS_VERSION: str | None = "4.118.0"', (self.root / CHECK_REL).read_text())
+        copy = self.root / "skills" / "rpcn-test" / "scripts" / "rpcn_check.py"
+        self.assertEqual(copy.read_bytes(), (self.root / CHECK_REL).read_bytes())
+        self.assertEqual(
+            result["files"],
+            ["tools/rpcn_versions.txt", INDEX_REL, CHECK_REL, "skills/rpcn-test/scripts/rpcn_check.py"],
+        )
+        self.assertEqual(runner.verbs(), [
+            "git ls-remote", "gh pr list", "git status", "git rev-parse", "git fetch",
+            "git rev-parse", "git rev-parse", "git checkout", "git add",
+            "git commit", "git push", "gh pr create",
+        ])
+        push = next(c for c in runner.calls if c[:2] == ["git", "push"])
+        self.assertEqual(push, ["git", "push", "origin", "HEAD:refs/heads/pin-roll/v4.118.0"])
+        add = next(c for c in runner.calls if c[:2] == ["git", "add"])
+        self.assertEqual(add[3:], result["files"])
+        create = next(c for c in runner.calls if c[:3] == ["gh", "pr", "create"])
+        self.assertEqual(create[create.index("--base") + 1], "main")
+        self.assertEqual(create[create.index("--head") + 1], "pin-roll/v4.118.0")
+        body = create[create.index("--body") + 1]
+        self.assertEqual(body, result["body"])
+        for needle in ("run_evals.py", "SOURCES.md", "SCHEMA.md", "questions.md",
+                       "starts no CI run", "- [ ]", "SOURCES.md:1"):
+            self.assertIn(needle, body)
+        for call in runner.calls:  # never merges, approves or touches main
+            self.assertNotIn("merge", call)
+            self.assertNotIn("review", call)
+            self.assertFalse(any(a.endswith(":main") or a == "main" for a in call if call[:2] == ["git", "push"]))
+
+    def test_comments_kept_and_floor_never_changes(self) -> None:
+        self.versions.write_text("# tested pins\n4.100.0  # floor\n\n4.117.0  # newest\n")
+        result, code, _ = self.roll()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.versions.read_text(), "# tested pins\n4.100.0  # floor\n\n4.118.0  # newest\n")
+
+
+class DryRunTest(TreeCase):
+    def test_dry_run_plans_and_changes_nothing(self) -> None:
+        before = self.snapshot()
+        result, code, runner = self.roll(dry_run=True)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["state"], "planned")
+        self.assertEqual(result["new_pins"], ["4.100.0", "4.118.0"])
+        self.assertEqual(result["branch"], "pin-roll/v4.118.0")
+        self.assertIn("run_evals.py", result["body"])
+        self.assertIn("Dry run: nothing has happened yet", result["body"])
+        self.assertNotIn("fetched and checked", result["body"])
+        self.assertIn("nothing changed", result["message"])
+        self.assertEqual(self.fetched, [])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # read-only
+
+    def test_dry_run_up_to_date(self) -> None:
+        result, code, runner = self.roll([release("v4.117.0")], dry_run=True)
+        self.assertEqual((code, result["state"]), (0, "up-to-date"))
+        self.assertIn("up to date", result["message"])
+        self.assertEqual(runner.calls, [])
+
+
+class NoNewerReleaseTest(TreeCase):
+    def assertUntouched(self, reply: object) -> None:
+        before = self.snapshot()
+        result, code, runner = self.roll(reply)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["state"], "up-to-date")
+        self.assertIn("up to date", result["message"])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(runner.calls, [])
+        self.assertEqual(self.fetched, [])
+
+    def test_equal(self) -> None:
+        self.assertUntouched([release("v4.117.0"), release("v4.116.0")])
+
+    def test_older_patch_published_later(self) -> None:
+        self.assertUntouched([release("v4.116.4"), release("v4.117.0")])
+
+    def test_prerelease_only(self) -> None:
+        self.assertUntouched([
+            release("v4.118.0-rc1"), release("v4.118.0", prerelease=True),
+            release("v4.119.0", draft=True), release("v4.117.0"),
+        ])
+
+    def test_no_published_release(self) -> None:
+        self.assertUntouched([release("v4.118.0-rc1")])
+
+
+class AlreadyProposedTest(TreeCase):
+    def assertNothingNew(self, runner: FakeRunner) -> None:
+        before = self.snapshot()
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["state"], "already-proposed")
+        self.assertIn("already proposed", result["message"])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.fetched, [])
+        self.assertFalse(any(c[:2] == ["git", "push"] or c[:3] == ["gh", "pr", "create"] for c in runner.calls))
+
+    def test_branch_exists(self) -> None:
+        self.assertNothingNew(FakeRunner({"git ls-remote": pin_roll.Proc(
+            0, "abc123\trefs/heads/pin-roll/v4.118.0\n")}))
+
+    def test_open_pull_request_exists(self) -> None:
+        self.assertNothingNew(FakeRunner({"gh pr list": pin_roll.Proc(
+            0, json.dumps([{"number": 7, "url": PR_URL}]))}))
+
+    def test_check_fails(self) -> None:
+        result, code, runner = self.roll(runner=FakeRunner({"git ls-remote": pin_roll.Proc(128, "", "no origin")}))
+        self.assertEqual((code, result["state"]), (1, "failed"))
+        self.assertIn("no origin", result["message"])
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.117.0\n")
+
+
+class FailureTest(TreeCase):
+    def assertNoBranch(self, result: dict, code: int, runner: FakeRunner) -> None:
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["state"], "failed")
+        self.assertTrue(result["errors"])
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.117.0\n")
+        self.assertFalse(any(c[:3] in (["git", "checkout", "-b"], ["gh", "pr", "create"]) or c[:2] == ["git", "push"]
+                             for c in runner.calls))
+
+    def test_checksum_mismatch(self) -> None:
+        def bad(version: str) -> Path:
+            raise fetch_rpcn.FetchError(f"checksum mismatch for redpanda-connect_{version}: expected a, got b")
+        before = self.snapshot()
+        result, code, runner = self.roll(fetcher=bad)
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("checksum mismatch", result["message"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_gen_refs_exits_2(self) -> None:
+        before = self.snapshot()
+        result, code, runner = self.roll(fetcher=lambda v: Path("/nonexistent"))  # no binary in the cache
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("gen_refs exited 2", result["message"])
+        self.assertIn(["git", "checkout", "--", "."], runner.calls)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_dirty_tree(self) -> None:
+        result, code, runner = self.roll(runner=FakeRunner({"git status": pin_roll.Proc(0, " M tools/x.py\n")}))
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("uncommitted", result["message"])
+        self.assertEqual(self.fetched, [])
+
+    def test_push_fails(self) -> None:
+        result, code, runner = self.roll(runner=FakeRunner({"git push": pin_roll.Proc(1, "", "denied")}))
+        self.assertEqual(code, 1)
+        self.assertIn("no pull request opened", result["message"])
+        self.assertFalse(any(c[:3] == ["gh", "pr", "create"] for c in runner.calls))
+        self.assertIn(["git", "checkout", "-f", "main"], runner.calls)
+        self.assertIn(["git", "branch", "-D", "pin-roll/v4.118.0"], runner.calls)
+
+    def test_bad_archive(self) -> None:
+        import tarfile
+
+        def bad(version: str) -> Path:
+            raise tarfile.ReadError("file could not be opened successfully")
+        result, code, runner = self.roll(fetcher=bad)
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("could not be opened", result["message"])
+
+    def test_head_not_main(self) -> None:
+        runner = FakeRunner({"git rev-parse --abbrev-ref": pin_roll.Proc(0, "feature\n")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("not 'main'", result["message"])
+        self.assertEqual(self.fetched, [])
+
+    def test_head_behind_origin(self) -> None:
+        runner = FakeRunner({"git rev-parse origin/main": pin_roll.Proc(0, "fedcba9876543210\n")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertNoBranch(result, code, runner)
+        self.assertIn("is not origin/main", result["message"])
+        self.assertIn(["git", "fetch", "origin", "main"], runner.calls)
+        self.assertEqual(self.fetched, [])
+
+
+class RealGitRestoreTest(TreeCase):
+    """A failed roll leaves a real git checkout as it found it (git is local; `gh` is faked)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        self.origin = Path(self._tmp.name + "-origin.git")
+        self.addCleanup(shutil.rmtree, self.origin, True)
+        (self.root / ".gitignore").write_text(".cache/\n")
+        # The skill copy exists in the commit, so gen_refs rewrites a tracked file.
+        copy = self.root / "skills" / "rpcn-test" / "scripts"
+        copy.mkdir(parents=True)
+        (copy / "rpcn_check.py").write_text(RPCN_CHECK_STUB)
+        self.git("init", "-q", "--bare", str(self.origin))
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+        self.git("remote", "add", "origin", str(self.origin))
+        self.git("push", "-q", "origin", "main")
+        self.real = pin_roll.make_runner(self.root)
+
+    def git(self, *args: str) -> str:
+        import subprocess
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True,
+                              text=True).stdout
+
+    def hybrid(self, fail_push: bool = False) -> FakeRunner:
+        real = self.real
+
+        class Hybrid(FakeRunner):
+            def __call__(self, args: list[str]) -> pin_roll.Proc:
+                self.calls.append(list(args))
+                if args[0] == "gh":
+                    return pin_roll.Proc(0, "[]")
+                if fail_push and args[:2] == ["git", "push"]:
+                    return pin_roll.Proc(1, "", "denied")
+                if args[:2] == ["git", "commit"]:
+                    args = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args[1:]]
+                return real(args)
+        return Hybrid()
+
+    def assertAsFound(self) -> None:
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD").strip(), "main")
+        self.assertEqual(self.git("branch", "--list", "pin-roll/*"), "")
+
+    def test_gen_refs_failure_after_writing(self) -> None:
+        def half_regen(root: Path) -> tuple[dict, int]:
+            (root / INDEX_REL).parent.mkdir(parents=True, exist_ok=True)
+            (root / INDEX_REL).write_text("{}\n")  # a new, untracked file
+            (root / CHECK_REL).write_text("changed\n")  # a tracked file
+            return {"files": [{"path": INDEX_REL, "state": "written"},
+                              {"path": CHECK_REL, "state": "written"}],
+                    "errors": ["sync_shared: disk full"]}, 2
+        result, code, _ = self.roll(runner=self.hybrid(), regen=half_regen)
+        self.assertEqual(code, 1, result)
+        self.assertIn("The tree was restored", result["message"])
+        self.assertAsFound()
+
+    def test_push_failure_drops_the_local_branch(self) -> None:
+        result, code, _ = self.roll(runner=self.hybrid(fail_push=True))
+        self.assertEqual(code, 1, result)
+        self.assertIn("The tree was restored", result["message"])
+        self.assertAsFound()
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.117.0\n")
+
+
+class QueryFailureTest(TreeCase):
+    def assertNoChange(self, result: dict, code: int, runner: FakeRunner, needle: str) -> None:
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["state"], "failed")
+        self.assertIn(needle, result["message"])
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.117.0\n")
+        self.assertEqual(runner.calls, [])
+
+    def test_query_raises(self) -> None:
+        def boom() -> object:
+            raise pin_roll.RollError("release query failed: HTTP 403 rate limit exceeded")
+        result, code, runner = self.roll(query=boom)
+        self.assertNoChange(result, code, runner, "HTTP 403")
+
+    def test_reply_not_a_list(self) -> None:
+        result, code, runner = self.roll({"message": "Not Found"})
+        self.assertNoChange(result, code, runner, "unreadable reply")
+
+    def test_release_not_an_object(self) -> None:
+        result, code, runner = self.roll(["v4.118.0"])
+        self.assertNoChange(result, code, runner, "unreadable reply")
+
+    def test_http_error(self) -> None:
+        err = urllib.error.HTTPError(pin_roll.RELEASES_URL, 502, "Bad Gateway", {}, io.BytesIO(b""))
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            with self.assertRaisesRegex(pin_roll.RollError, "HTTP 502"):
+                pin_roll.query_releases()
+
+    def test_network_error(self) -> None:
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("no route")):
+            with self.assertRaisesRegex(pin_roll.RollError, "release query .* failed"):
+                pin_roll.query_releases()
+
+    def test_invalid_json_and_token_header(self) -> None:
+        seen = {}
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout):
+            seen["auth"] = req.get_header("Authorization")
+            seen["url"] = req.full_url
+            return Resp(b"<html>oops")
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaisesRegex(pin_roll.RollError, "unreadable reply"):
+                pin_roll.query_releases("tok")
+        self.assertEqual(seen["auth"], "Bearer tok")
+        self.assertEqual(seen["url"], "https://api.github.com/repos/redpanda-data/connect/releases?per_page=20")
+
+    def test_no_token_no_header(self) -> None:
+        seen = {}
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout):
+            seen["auth"] = req.get_header("Authorization")
+            return Resp(b"[]")
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            self.assertEqual(pin_roll.query_releases(None), [])
+        self.assertIsNone(seen["auth"])
+
+
+class PullRequestRefusedTest(TreeCase):
+    def test_setting_off(self) -> None:
+        refused = pin_roll.Proc(1, "", "pull request create failed: GraphQL: GitHub Actions is not permitted "
+                                       "to create or approve pull requests (createPullRequest)")
+        result, code, runner = self.roll(runner=FakeRunner({"gh pr create": refused}))
+        self.assertEqual(code, 1, result)
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("Allow GitHub Actions to create and approve pull requests", result["message"])
+        self.assertIn("stays pushed", result["message"])
+        self.assertTrue(any(c[:2] == ["git", "push"] for c in runner.calls))  # the branch was pushed
+        self.assertEqual(runner.verbs()[-1], "gh pr create")
+
+
+class RollTextTest(unittest.TestCase):
+    def test_single_line_appends(self) -> None:
+        self.assertEqual(pin_roll.roll_text("4.100.0\n", "4.118.0"), "4.100.0\n4.118.0\n")
+        self.assertEqual(pin_roll.roll_text("4.100.0", "4.118.0"), "4.100.0\n4.118.0\n")
+
+    def test_empty_fails(self) -> None:
+        with self.assertRaises(pin_roll.RollError):
+            pin_roll.roll_text("# nothing\n", "4.118.0")
+
+    def test_newest_published_ignores_odd_tags(self) -> None:
+        reply = [release("4.200.0"), release("v4.118"), release("v4.118.0.1"), release("v4.118.0")]
+        self.assertEqual(pin_roll.newest_published(reply), "4.118.0")
+        self.assertEqual(pin_roll.newest_published([{"tag_name": "v5.0.0"}]), None)  # no flags: not published
+
+    def test_version_order_is_numeric(self) -> None:
+        self.assertEqual(pin_roll.newest_published([release("v4.99.0"), release("v4.100.0")]), "4.100.0")
+
+
+class WorkflowTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = WORKFLOW.read_text()
+
+    def test_parses_with_triggers_and_permissions(self) -> None:
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("pyyaml not installed (run `uv run tools/tests/test_pin_roll.py`)")
+        data = yaml.safe_load(self.text)
+        on = data.get("on", data.get(True))  # YAML 1.1 reads a bare `on` as true
+        self.assertEqual(set(on), {"schedule", "workflow_dispatch"})
+        self.assertTrue(on["schedule"][0]["cron"])
+        self.assertEqual(data["permissions"], {"contents": "write", "pull-requests": "write"})
+        steps = data["jobs"]["pin-roll"]["steps"]
+        self.assertFalse(any("permissions" in job for job in data["jobs"].values()))
+        uses = [s.get("uses") for s in steps if "uses" in s]
+        self.assertIn("actions/checkout@v7", uses)
+        self.assertIn("astral-sh/setup-uv@v10.3.0", uses)
+        cache = next(s for s in steps if str(s.get("uses", "")).startswith("actions/cache@"))
+        self.assertIn("hashFiles('tools/rpcn_versions.txt')", cache["with"]["key"])
+        self.assertTrue(any(s.get("run", "").strip() == "uv run tools/pin_roll.py" for s in steps))
+
+    def test_text_rules(self) -> None:
+        self.assertNotIn("pull_request_target", self.text)
+        self.assertNotRegex(self.text, r"secrets\.")  # only github.token
+        self.assertRegex(self.text, r"(?m)^permissions:\n  contents: write\n  pull-requests: write\n(?!  )")
+        self.assertRegex(self.text, r"(?m)^  schedule:\n    - cron: ")
+        self.assertRegex(self.text, r"(?m)^  workflow_dispatch:")
+        self.assertNotRegex(self.text, r"(?i)ANTHROPIC|CLAUDE_|run_evals|--dry-run")
+
+    def test_ci_runs_these_tests(self) -> None:
+        self.assertRegex(CI.read_text(), r"(?m)^\s+run: uv run tools/tests/test_pin_roll\.py$")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

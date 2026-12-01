@@ -69,3 +69,6 @@ jobs:
 
       - name: validate_skills tests
         run: uv run tools/tests/test_validate_skills.py
+
+      - name: pin_roll tests (offline fakes, and the pin-roll workflow's rules)
+        run: uv run tools/tests/test_pin_roll.py

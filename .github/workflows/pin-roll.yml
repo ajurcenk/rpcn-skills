@@ -1,0 +1,57 @@
+name: Pin roll
+
+# Weekly (and on demand): when Redpanda Connect publishes a release newer than
+# the newest pin, roll the pin, regenerate the references and open a pull
+# request with the maintainer's checklist (R5, AD-14). It never merges.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve pull
+# requests" (Settings -> Actions -> General -> Workflow permissions). Without
+# it the job still pushes the pin-roll/v<version> branch and fails, naming the
+# setting. A pull request opened with GITHUB_TOKEN starts no CI run: the
+# maintainer's eval-record push starts it.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays, 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pin-roll
+  cancel-in-progress: false
+
+jobs:
+  pin-roll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          cache-dependency-glob: "tools/**/*.py"
+
+      - name: Cache Redpanda Connect binaries
+        uses: actions/cache@v6
+        with:
+          path: .cache/rpcn
+          key: rpcn-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/rpcn_versions.txt') }}
+
+      # gen_refs reads the floor's binary too; pin_roll fetches only the new pin.
+      - name: Fetch the current pins
+        run: uv run tools/fetch_rpcn.py
+
+      - name: Commit identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Roll the pin and open the pull request
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: uv run tools/pin_roll.py
