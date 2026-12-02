@@ -29,10 +29,12 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py binary
 
 Unexpanded `${CLAUDE_SKILL_DIR}`: use this folder's absolute path.
 
-Calls print JSON (`ok`, `binary`, `errors`, `data`). Keep
+Calls print JSON. Keep
 `binary.version` and `data.plugin_version` for the header. **Exit 2** in
 any step (but Step 2's and Step 6's checks) means stop: write nothing,
 show each `errors[].message` (headless: `blocked`).
+
+`newer_than_refs` true: warn as `references/status-block.md` says.
 
 ## Step 2: Name the note
 
@@ -105,7 +107,6 @@ Reply with the note's path and status, its components, and each pick.
 - Note describes a pipeline: to change it, update the note, or change
   it with rpcn-author.
 - Note draft: answer each `[blocking]` item in an update.
-- Note exists: ask to update it.
 - Note can't be read: fix it by hand, re-run.
 - Binary missing or old: fix, re-run.
 

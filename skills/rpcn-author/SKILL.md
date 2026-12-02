@@ -29,6 +29,8 @@ Calls print JSON (`ok`, `errors`, `data`). **Exit 2**
 in any step (but Step 2's note check) means stop: write nothing,
 show each `errors[].message`.
 
+`newer_than_refs` true: warn as `references/status-block.md` says.
+
 ## Step 2: Name the files
 
 If the user names or asks to apply a `<name>.test-report.md` or

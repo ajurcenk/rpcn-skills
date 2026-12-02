@@ -36,6 +36,8 @@ Calls print JSON. **Exit 2** in Steps 1–3 (but the note's `hash --check`,
 `errors[].message`; for a binary error, the fix in
 `references/binary-fixes.md`.
 
+`newer_than_refs` true: warn as `references/status-block.md` says.
+
 Asked only about the binary: report `binary.path` and `binary.version`
 (`…/rpk` runs as `rpk connect`), then Next.
 
@@ -82,7 +84,7 @@ Then `references/unit-tests.md`:
 uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py test [--resources <res>] <dir>/<pipeline>
 ```
 
-Then, only with a design note, `references/design-check.md`.
+Then `references/design-check.md`.
 
 ## Step 4: Explain the errors
 
@@ -105,5 +107,5 @@ Write `<dir>/<name>.test-report.md`, check it and reply as
 
 ## Status block (headless only)
 
-End with exactly one fenced `json` block, then nothing, written and
-filled as `references/status-block.md` says.
+End with exactly one fenced `json` block, then nothing, as
+`references/status-block.md` says.
