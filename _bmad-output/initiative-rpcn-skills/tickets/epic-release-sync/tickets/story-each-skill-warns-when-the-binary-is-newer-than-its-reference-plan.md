@@ -108,3 +108,4 @@ context:
 - `uv run tools/validate_skills.py`, `uv run tools/gen_refs.py --check`, `uv run tools/sync_shared.py --check`: expected exit 0.
 - In T: `uv run --with pytest pytest tests -q`: expected all pass.
 - The shared eval record (stories 4.3–4.5) runs after review. It's run by me, not by the implementer.
+- **Record:** `evals/results/2026-12-02-04434bf82f00.json` passed (trigger accuracy 1.0; 80 scenarios 2/2 on 4.120.0, lint on 4.100.0 and 4.120.0; $90.44). It covers stories 4.3, 4.4 and 4.5. In all six `newer_binary` runs, the warning is in both the reply and `open_questions` (checked by hand from T `runs/20261202-164134/results.json`).
