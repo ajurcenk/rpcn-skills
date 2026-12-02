@@ -57,6 +57,14 @@ COMPONENTS = {
     },
 }
 
+PLUGIN_JSON = {"name": "rpcn-skills", "version": "0.1.0"}
+RPCN_CHECK_STUB = (
+    'PLUGIN_VERSION = "0.1.0"\n'
+    'REFS_VERSION: str | None = "4.120.0"  # the newest pin, written by tools/gen_refs.py\n'
+    'MIN_VERSION_STR = "4.100.0"\n'
+)
+METADATA = 'metadata:\n  plugin-version: "0.1.0"\n  rpcn-refs-version: "4.120.0"\n'
+
 DESCRIPTION = (
     'Checks pipelines. Use when the user says "lint my pipeline" or "test it". '
     "Not for writing pipelines."
@@ -106,6 +114,10 @@ class TreeCase(unittest.TestCase):
         (self.root / "retired.toml").write_text(RETIRED)
         (self.root / "tools" / "shared" / "generated").mkdir(parents=True)
         self.components_path.write_text(json.dumps(COMPONENTS))
+        (self.root / ".claude-plugin").mkdir()
+        self.plugin_json.write_text(json.dumps(PLUGIN_JSON))
+        (self.root / "tools" / "shared" / "rpcn_check").mkdir()
+        self.rpcn_check.write_text(RPCN_CHECK_STUB)
         (self.root / "skills").mkdir()
         self.skill = self.make_skill("rpcn-test")
 
@@ -115,6 +127,14 @@ class TreeCase(unittest.TestCase):
     @property
     def components_path(self) -> Path:
         return self.root / "tools" / "shared" / "generated" / "components.json"
+
+    @property
+    def plugin_json(self) -> Path:
+        return self.root / ".claude-plugin" / "plugin.json"
+
+    @property
+    def rpcn_check(self) -> Path:
+        return self.root / "tools" / "shared" / "rpcn_check" / "rpcn_check.py"
 
     def make_skill(
         self, folder: str, *, name: str | None = None, description: str = DESCRIPTION,
@@ -133,13 +153,14 @@ class TreeCase(unittest.TestCase):
 
     def write_skill_md(
         self, skill: Path, *, name: str, description: str = DESCRIPTION,
-        body: str | None = None, extra_frontmatter: str = "",
+        body: str | None = None, extra_frontmatter: str = "", metadata: str = METADATA,
     ) -> None:
         text = (
             "---\n"
             f"name: {name}\n"
             f"description: {yaml_quote(description)}\n"
             "license: Apache-2.0\n"
+            f"{metadata}"
             f"{extra_frontmatter}"
             "---\n\n"
             + (BODY.format(name=name) if body is None else body)
@@ -176,7 +197,7 @@ class CleanTree(TreeCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(
             out, {"ok": True, "skills": [{"skill": "rpcn-test", "errors": [], "warnings": []}],
-                  "evals": [], "errors": []},
+                  "evals": [], "repo": [], "errors": []},
         )
 
     def test_shared_txt_is_neither_error_nor_warning(self) -> None:
@@ -250,8 +271,7 @@ class FrontmatterRule(TreeCase):
     def test_spec_keys_allowed(self) -> None:
         self.write_skill_md(
             self.skill, name="rpcn-test",
-            extra_frontmatter='compatibility: "uv"\nmetadata:\n  plugin-version: "0.1.0"\n'
-            "allowed-tools: Bash\n",
+            extra_frontmatter='compatibility: "uv"\nallowed-tools: Bash\n',
         )
         code, out = self.validate()
         self.assertEqual(code, 0, out)
@@ -617,6 +637,157 @@ class Deprecated(TreeCase):
         self.assertEqual([e for e in rep["errors"] if e["rule"] == "deprecated"], [], rep)
 
 
+class StampsRule(TreeCase):
+    """The `stamps` rule (epic 4 R3, AD-12): versions match plugin.json and the index."""
+
+    def stamp_errors(self, out: dict, skill: str = "rpcn-test") -> list[str]:
+        return [e["message"] for e in self.report(out, skill)["errors"] if e["rule"] == "stamps"]
+
+    def write_metadata(self, plugin: str | None = "0.1.0", refs: str | None = "4.120.0") -> None:
+        lines = ["metadata:\n"]
+        if plugin is not None:
+            lines.append(f'  plugin-version: "{plugin}"\n')
+        if refs is not None:
+            lines.append(f'  rpcn-refs-version: "{refs}"\n')
+        meta = "".join(lines) if len(lines) > 1 else ""
+        self.write_skill_md(self.skill, name="rpcn-test", metadata=meta)
+
+    def test_stamped_passes(self) -> None:
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["repo"], [])
+        self.assertEqual(self.stamp_errors(out), [])
+
+    def test_plugin_version_off(self) -> None:
+        self.write_metadata(plugin="0.0.9")
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.stamp_errors(out)
+        for needle in ("rpcn-test", "'plugin-version'", "'0.0.9'", "expected '0.1.0'", "plugin.json"):
+            self.assertIn(needle, msg)
+
+    def test_refs_version_off(self) -> None:
+        self.write_metadata(refs="4.117.0")
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.stamp_errors(out)
+        for needle in ("rpcn-test", "'rpcn-refs-version'", "'4.117.0'", "expected '4.120.0'",
+                       "components.json pin"):
+            self.assertIn(needle, msg)
+
+    def test_refs_version_missing(self) -> None:
+        self.write_metadata(refs=None)
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.stamp_errors(out)
+        self.assertIn("has no 'rpcn-refs-version'", msg)
+        self.assertIn("expected '4.120.0'", msg)
+
+    def test_no_metadata_at_all(self) -> None:
+        self.write_metadata(plugin=None, refs=None)
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        msgs = self.stamp_errors(out)
+        self.assertEqual(len(msgs), 2, msgs)
+        self.assertTrue(any("has no 'plugin-version'" in m for m in msgs))
+
+    def test_unquoted_number_is_not_the_version(self) -> None:
+        self.write_skill_md(self.skill, name="rpcn-test",
+                            metadata='metadata:\n  plugin-version: 0.1\n  rpcn-refs-version: "4.120.0"\n')
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.stamp_errors(out)
+        self.assertIn("is 0.1;", msg)
+
+    def test_pin_follows_the_index(self) -> None:
+        self.components_path.write_text(json.dumps({**COMPONENTS, "pin": "4.121.0"}))
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.stamp_errors(out)
+        self.assertIn("expected '4.121.0'", msg)
+        self.assertTrue(any("REFS_VERSION is '4.120.0'" in f["message"] for f in out["repo"]), out)
+
+    def assert_repo_failure(self, *needles: str) -> None:
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        self.assertFalse(out["ok"])
+        self.assertEqual(len(out["repo"]), 1, out)
+        failure = out["repo"][0]
+        self.assertEqual(failure["rule"], "stamps")
+        self.assertIn("tools/shared/rpcn_check/rpcn_check.py", failure["message"])
+        for needle in needles:
+            self.assertIn(needle, failure["message"])
+        self.assertEqual(self.stamp_errors(out), [])
+
+    def test_rpcn_check_refs_version_off(self) -> None:
+        self.rpcn_check.write_text(RPCN_CHECK_STUB.replace('"4.120.0"', '"4.117.0"'))
+        self.assert_repo_failure("REFS_VERSION is '4.117.0'", "expected '4.120.0'")
+
+    def test_rpcn_check_refs_version_none(self) -> None:
+        self.rpcn_check.write_text(RPCN_CHECK_STUB.replace('"4.120.0"', "None"))
+        self.assert_repo_failure("REFS_VERSION is None, not a string")
+
+    def test_rpcn_check_plugin_version_off(self) -> None:
+        self.rpcn_check.write_text(RPCN_CHECK_STUB.replace('"0.1.0"', '"0.0.9"'))
+        self.assert_repo_failure("PLUGIN_VERSION is '0.0.9'", "expected '0.1.0'")
+
+    def test_rpcn_check_single_quotes(self) -> None:
+        self.rpcn_check.write_text(RPCN_CHECK_STUB.replace('"0.1.0"', "'0.1.0'"))
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["repo"], [])
+        self.rpcn_check.write_text(RPCN_CHECK_STUB.replace('"0.1.0"', "'0.0.9'"))
+        self.assert_repo_failure("PLUGIN_VERSION is '0.0.9'")
+
+    def test_index_unreadable_is_one_setup_error(self) -> None:
+        import os
+        if os.geteuid() == 0:
+            self.skipTest("root reads any file")
+        self.components_path.chmod(0)  # exists, but read_text raises OSError
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertEqual(len(out["errors"]), 1, out)
+        self.assertIn("cannot be read", out["errors"][0])
+
+    def test_index_not_an_object_is_one_setup_error(self) -> None:
+        self.components_path.write_text("[]")
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["errors"], ["tools/shared/generated/components.json: not a JSON object"])
+
+    def test_rpcn_check_constant_missing(self) -> None:
+        self.rpcn_check.write_text('PLUGIN_VERSION = "0.1.0"\n')
+        self.assert_repo_failure("no REFS_VERSION line")
+
+    def test_rpcn_check_missing(self) -> None:
+        self.rpcn_check.unlink()
+        self.assert_repo_failure("cannot be read")
+
+    def test_plugin_json_missing(self) -> None:
+        self.plugin_json.unlink()
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertTrue(any("plugin.json is missing" in e for e in out["errors"]), out)
+
+    def test_plugin_json_without_version(self) -> None:
+        self.plugin_json.write_text(json.dumps({"name": "rpcn-skills"}))
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertTrue(any("'version'" in e for e in out["errors"]), out)
+
+    def test_index_missing_is_one_setup_error(self) -> None:
+        self.components_path.unlink()
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertEqual(len(out["errors"]), 1, out)
+
+    def test_index_without_pin(self) -> None:
+        self.components_path.write_text(json.dumps({k: v for k, v in COMPONENTS.items() if k != "pin"}))
+        code, out = self.validate()
+        self.assertEqual(code, 2, out)
+        self.assertTrue(any("'pin'" in e for e in out["errors"]), out)
+
+
 class RealRepo(unittest.TestCase):
     def test_repo_passes(self) -> None:
         code, out = run_validate(REPO_ROOT)
@@ -632,6 +803,10 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(rep["warnings"], [], rep)
         # Story 4.3: no skill file or eval prompt uses a deprecated component.
         self.assertEqual(out["evals"], [])
+        # Story 4.4: every stamp matches plugin.json and the index's pin.
+        self.assertEqual(out["repo"], [])
+        for skill in out["skills"]:
+            self.assertEqual([e for e in skill["errors"] if e["rule"] == "stamps"], [], skill)
 
     def test_reference_with_kafka_fails(self) -> None:
         # Story 4.3 acceptance: a copy of the repo where one reference says
@@ -642,8 +817,9 @@ class RealRepo(unittest.TestCase):
             for rel in ("skills", "evals"):
                 shutil.copytree(REPO_ROOT / rel, root / rel,
                                 ignore=shutil.ignore_patterns("results"))
-            for rel in ("tools/clash-list.txt", "retired.toml",
-                        "tools/shared/generated/components.json"):
+            for rel in ("tools/clash-list.txt", "retired.toml", ".claude-plugin/plugin.json",
+                        "tools/shared/generated/components.json",
+                        "tools/shared/rpcn_check/rpcn_check.py"):
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(REPO_ROOT / rel, root / rel)
             ref = root / "skills" / "rpcn-test" / "references" / "lint-errors.md"

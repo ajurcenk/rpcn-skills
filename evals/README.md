@@ -264,7 +264,9 @@ prints the plan and changes nothing.
 The pull request's body is a checklist of what the job can't do:
 
 - run `uv run tools/run_evals.py` locally on the branch and push the passing
-  record, since `gen_refs`' sync changed `skills/`. A pull request opened with
+  record, since `gen_refs` changed `skills/` (the synced copies, and each
+  SKILL.md's `metadata.rpcn-refs-version` stamp, which `gen_refs` owns; the
+  release tool stamps only `plugin-version`). A pull request opened with
   `GITHUB_TOKEN` starts no CI run; that push starts it;
 - re-prove the `SOURCES.md` rows that cite the old pin on the new one;
 - update the tested-pin wording in `tools/shared/rpcn_check/SCHEMA.md` and

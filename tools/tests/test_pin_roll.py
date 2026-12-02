@@ -40,6 +40,12 @@ RPCN_CHECK_STUB = (
     'REFS_VERSION: str | None = "4.117.0"  # the newest pin, written by tools/gen_refs.py\n'
 )
 PR_URL = "https://github.com/example/rpcn-skills/pull/7"
+SKILL_REL = "skills/rpcn-test/SKILL.md"
+SKILL_MD = (
+    "---\nname: rpcn-test\nmetadata:\n"
+    '  plugin-version: "0.1.0"\n  rpcn-refs-version: "4.117.0"\n'
+    "---\n\n# rpcn-test\n"
+)
 
 
 def release(tag: str, *, draft: bool = False, prerelease: bool = False) -> dict:
@@ -107,6 +113,7 @@ class TreeCase(unittest.TestCase):
         skill = self.root / "skills" / "rpcn-test"
         skill.mkdir(parents=True)
         (skill / "shared.txt").write_text("rpcn_check/rpcn_check.py scripts/rpcn_check.py\n")
+        (self.root / SKILL_REL).write_text(SKILL_MD)
         (self.root / "SOURCES.md").write_text("| row | connect `v4.117.0` | proved on 4.100.0 and 4.117.0 |\n")
         self.fake_binary("4.100.0", json_full("4.100.0", {"kafka": "stable", "old": "beta"}))
         self.fake_binary("4.117.0", json_full("4.117.0", {"kafka": "deprecated"}))
@@ -172,8 +179,11 @@ class NewerReleaseTest(TreeCase):
         self.assertEqual(copy.read_bytes(), (self.root / CHECK_REL).read_bytes())
         self.assertEqual(
             result["files"],
-            ["tools/rpcn_versions.txt", INDEX_REL, CHECK_REL, "skills/rpcn-test/scripts/rpcn_check.py"],
+            ["tools/rpcn_versions.txt", INDEX_REL, CHECK_REL, SKILL_REL,
+             "skills/rpcn-test/scripts/rpcn_check.py"],
         )
+        # The branch carries the rewritten stamp, and only the stamp changed.
+        self.assertEqual((self.root / SKILL_REL).read_text(), SKILL_MD.replace('"4.117.0"', '"4.118.0"'))
         self.assertEqual(runner.verbs(), [
             "git ls-remote", "gh pr list", "git status", "git rev-parse", "git fetch",
             "git rev-parse", "git rev-parse", "git checkout", "git add",
@@ -215,6 +225,8 @@ class DryRunTest(TreeCase):
         self.assertIn("Dry run: nothing has happened yet", result["body"])
         self.assertNotIn("fetched and checked", result["body"])
         self.assertIn("nothing changed", result["message"])
+        self.assertIn("skills/*/SKILL.md (rpcn-refs-version stamps)", result["files"])
+        self.assertIn("rpcn-refs-version", result["body"])
         self.assertEqual(self.fetched, [])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # read-only

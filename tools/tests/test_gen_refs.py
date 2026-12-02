@@ -37,6 +37,25 @@ RPCN_CHECK_STUB = (
     "REFS_VERSION: str | None = None  # old comment\n"
     "MIN_VERSION_STR = \"4.100.0\"\n"
 )
+SKILL_REL = "skills/rpcn-test/SKILL.md"
+SKILL_MD = (
+    "---\n"
+    "name: rpcn-test\n"
+    "description: 'Checks pipelines. Use when the user says \"lint it\".'\n"
+    "license: Apache-2.0\n"
+    "metadata:\n"
+    '  plugin-version: "0.1.0"\n'
+    "---\n"
+    "\n"
+    "# rpcn-test\n"
+    "\n"
+    'Body text with rpcn-refs-version: "1.0.0" in it, never touched.\n'
+)
+
+
+def stamped(text: str, pin: str) -> str:
+    return text.replace('  plugin-version: "0.1.0"\n',
+                        f'  plugin-version: "0.1.0"\n  rpcn-refs-version: "{pin}"\n', 1)
 
 
 def json_full(version: str, inputs: dict[str, str], outputs: dict[str, str]) -> dict:
@@ -101,6 +120,8 @@ class TreeCase(unittest.TestCase):
         skill.mkdir(parents=True)
         (skill / "shared.txt").write_text("rpcn_check/rpcn_check.py scripts/rpcn_check.py\n")
         self.copy = skill / "scripts" / "rpcn_check.py"
+        self.skill_md = self.root / SKILL_REL
+        self.skill_md.write_text(SKILL_MD)
         self.fake_binary("4.100.0", FLOOR)
         self.fake_binary("4.117.0", NEWEST)
 
@@ -156,6 +177,8 @@ class GenerateTest(TreeCase):
         self.assertEqual(states[INDEX_REL], "written")
         self.assertEqual(states[CHECK_REL], "written")
         self.assertEqual(states["skills/rpcn-test/scripts/rpcn_check.py"], "written")
+        self.assertEqual(states[SKILL_REL], "written")
+        self.assertEqual(self.skill_md.read_text(), stamped(SKILL_MD, "4.117.0"))
 
     def test_deterministic_bytes(self) -> None:
         run_gen(self.root)
@@ -173,6 +196,33 @@ class GenerateTest(TreeCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(snapshot(self.root), before)
         self.assertEqual({f["state"] for f in out["files"]}, {"unchanged"})
+
+    def test_existing_stamp_is_rewritten_in_place(self) -> None:
+        # Another key after the stamp, and CRLF line ends: only the stamp's value changes.
+        text = stamped(SKILL_MD, "4.100.0").replace(
+            '  rpcn-refs-version: "4.100.0"\n', '  rpcn-refs-version: "4.100.0"\n  other: x\n',
+        ).replace("\n", "\r\n")
+        self.skill_md.write_bytes(text.encode())
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.skill_md.read_bytes(), text.replace('"4.100.0"', '"4.117.0"', 1).encode())
+
+    def test_comment_inside_metadata_does_not_end_it(self) -> None:
+        text = SKILL_MD.replace('metadata:\n', 'metadata:\n# a comment at column 0\n\n')
+        self.skill_md.write_text(text)
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.skill_md.read_text(), stamped(text, "4.117.0"))
+        # A second run finds the stamp past the comment and rewrites nothing.
+        code, out = run_gen(self.root, "--check")
+        self.assertEqual(code, 0, out)
+
+    def test_skill_without_skill_md_is_skipped(self) -> None:
+        self.skill_md.unlink()
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(SKILL_REL, {f["path"] for f in out["files"]})
+        self.assertFalse(self.skill_md.exists())
 
     def test_floor_equal_to_pin(self) -> None:
         (self.root / "tools" / "rpcn_versions.txt").write_text("4.117.0\n")
@@ -216,7 +266,35 @@ class CheckTest(TreeCase):
         code, out = run_gen(self.root, "--check")
         self.assertEqual(code, 1, out)
         self.assertFalse(self.index.exists())
-        self.assertEqual(len(out["errors"]), 2, out)
+        self.assertEqual(len(out["errors"]), 3, out)
+        self.assertEqual(self.skill_md.read_text(), SKILL_MD)  # --check writes nothing
+
+    def test_stale_skill_stamp(self) -> None:
+        # The pin rolled, the stamps were not rewritten.
+        run_gen(self.root)
+        other = self.root / "skills" / "rpcn-design" / "SKILL.md"
+        other.parent.mkdir(parents=True)
+        other.write_text(stamped(SKILL_MD, "4.116.0"))
+        old = stamped(SKILL_MD, "4.116.0")
+        self.skill_md.write_text(old)
+        code, out = run_gen(self.root, "--check")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(out["ok"])
+        for rel in (SKILL_REL, "skills/rpcn-design/SKILL.md"):
+            self.assertTrue(any(rel in e for e in out["errors"]), out)
+        self.assertFalse(any(INDEX_REL in e or CHECK_REL in e for e in out["errors"]), out)
+        self.assertEqual(self.skill_md.read_text(), old)
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        code, out = run_gen(self.root, "--check")
+        self.assertEqual(code, 0, out)
+
+    def test_missing_skill_stamp(self) -> None:
+        run_gen(self.root)
+        self.skill_md.write_text(SKILL_MD)
+        code, out = run_gen(self.root, "--check")
+        self.assertEqual(code, 1, out)
+        self.assertTrue(any(SKILL_REL in e for e in out["errors"]), out)
 
 
 class EnvErrorTest(TreeCase):
@@ -258,6 +336,23 @@ class EnvErrorTest(TreeCase):
         code, out = run_gen(self.root)
         self.assertEqual(code, 2, out)
         self.assertIn("sync_shared", out["errors"][0])
+        self.assertNothingWritten(before)
+
+    def test_skill_md_without_metadata(self) -> None:
+        self.skill_md.write_text(SKILL_MD.replace('metadata:\n  plugin-version: "0.1.0"\n', ""))
+        before = snapshot(self.root)
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 2, out)
+        self.assertIn(SKILL_REL, out["errors"][0])
+        self.assertIn("metadata", out["errors"][0])
+        self.assertNothingWritten(before)
+
+    def test_skill_md_without_plugin_version(self) -> None:
+        self.skill_md.write_text(SKILL_MD.replace('  plugin-version: "0.1.0"\n', "  other: x\n"))
+        before = snapshot(self.root)
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 2, out)
+        self.assertIn("plugin-version", out["errors"][0])
         self.assertNothingWritten(before)
 
     def test_no_refs_line(self) -> None:

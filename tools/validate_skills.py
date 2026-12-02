@@ -37,21 +37,34 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                read as all code. Generated files and SOURCES.md are not
                scanned.
 
+  stamps       the frontmatter's `metadata.plugin-version` equals `version` in
+               .claude-plugin/plugin.json, and `metadata.rpcn-refs-version`
+               equals the index's `pin` (R3, AD-12). A missing stamp fails.
+               tools/gen_refs.py writes rpcn-refs-version; the release tool
+               writes plugin-version.
+
 The `deprecated` rule also scans every eval prompt, evals/*/prompt.md. Those
 failures belong to no skill, so they go in the top-level `evals` list, each
 naming the prompt's path from the repo root.
+
+The `stamps` rule also reads tools/shared/rpcn_check/rpcn_check.py as text:
+its `PLUGIN_VERSION` must equal plugin.json's `version`, and its
+`REFS_VERSION` the index's `pin`. Those failures belong to no skill, so they
+go in the top-level `repo` list, each naming the file.
 
 Prints one JSON object:
   {"ok": bool,
    "skills": [{"skill", "errors": [{"rule", "message"}],
                "warnings": [{"rule", "message"}]}],
    "evals": [{"rule", "message"}],
+   "repo": [{"rule", "message"}],
    "errors": [str]}
 
-Exit 0 when no skill or eval prompt breaks a rule (warnings allowed), 1 when
-one does, and 2 when the validator can't run: tools/clash-list.txt,
-retired.toml or tools/shared/generated/components.json is missing or
-malformed, or skills/ is absent.
+Exit 0 when no skill, eval prompt or repo stamp breaks a rule (warnings
+allowed), 1 when one does, and 2 when the validator can't run:
+tools/clash-list.txt, retired.toml, .claude-plugin/plugin.json or
+tools/shared/generated/components.json is missing or malformed, or skills/
+is absent.
 
 Run: uv run tools/validate_skills.py [--root <dir>]
 """
@@ -76,6 +89,10 @@ COMPONENT_CATEGORIES = (
     "metrics", "tracers", "scanners",
 )
 NOT_SCANNED = {"SOURCES.md"}
+PLUGIN_JSON = Path(".claude-plugin") / "plugin.json"
+RPCN_CHECK = Path("tools") / "shared" / "rpcn_check" / "rpcn_check.py"
+# A module-level constant assigned a string (an optional annotation allowed).
+CONSTANT_RE = r'^{name}\b[^=\n]*=\s*(?:"([^"\n]*)"|\'([^\'\n]*)\'|(\S+))'
 
 PREFIX = "rpcn-"
 MAX_NAME = 64
@@ -174,6 +191,8 @@ def load_deprecated(root: Path) -> dict[str, str]:
         raise SetupError(f"component index {where} is missing (run tools/gen_refs.py)")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SetupError(f"{where}: cannot be read: {exc}") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise SetupError(f"{where}: not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
@@ -208,6 +227,90 @@ def load_deprecated(root: Path) -> dict[str, str]:
         name: "; ".join(f"{status} ({', '.join(cats)})" for status, cats in why.items())
         for name, why in sorted(found.items())
     }
+
+
+class Stamps:
+    """The values every stamp must equal: plugin.json's version, the index's pin."""
+
+    def __init__(self, plugin_version: str, pin: str) -> None:
+        self.plugin_version = plugin_version
+        self.pin = pin
+
+
+def load_plugin_version(root: Path) -> str:
+    path = root / PLUGIN_JSON
+    where = PLUGIN_JSON.as_posix()
+    if not path.is_file():
+        raise SetupError(f"plugin manifest {where} is missing")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise SetupError(f"{where}: not readable JSON: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("version"), str) or not data["version"]:
+        raise SetupError(f"{where}: 'version' must be a non-empty string")
+    return data["version"]
+
+
+def load_pin(root: Path) -> str:
+    """The index's `pin`. Run after load_deprecated succeeds, which checks the file."""
+    data = json.loads((root / COMPONENTS).read_text(encoding="utf-8"))
+    where = COMPONENTS.as_posix()
+    if not isinstance(data.get("pin"), str) or not data["pin"]:
+        raise SetupError(f"{where}: 'pin' must be a version string")
+    return data["pin"]
+
+
+def check_stamps(r: Report, data: dict, stamps: Stamps) -> None:
+    metadata = data.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    for field, expected, source in (
+        ("plugin-version", stamps.plugin_version, f"{PLUGIN_JSON.as_posix()} version"),
+        ("rpcn-refs-version", stamps.pin, f"{COMPONENTS.as_posix()} pin"),
+    ):
+        if field not in metadata:
+            r.error(
+                "stamps",
+                f"{r.skill}: SKILL.md metadata has no {field!r}; expected {expected!r} ({source})",
+            )
+        elif metadata[field] != expected:
+            r.error(
+                "stamps",
+                f"{r.skill}: SKILL.md metadata {field!r} is {metadata[field]!r}; "
+                f"expected {expected!r} ({source})",
+            )
+
+
+def check_rpcn_check(root: Path, stamps: Stamps) -> list[dict]:
+    where = RPCN_CHECK.as_posix()
+    try:
+        text = (root / RPCN_CHECK).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [{"rule": "stamps", "message": f"{where}: cannot be read ({exc}); "
+                 "PLUGIN_VERSION and REFS_VERSION are unchecked"}]
+    failures = []
+    for name, expected, source in (
+        ("PLUGIN_VERSION", stamps.plugin_version, f"{PLUGIN_JSON.as_posix()} version"),
+        ("REFS_VERSION", stamps.pin, f"{COMPONENTS.as_posix()} pin"),
+    ):
+        found = re.findall(CONSTANT_RE.format(name=name), text, re.MULTILINE)
+        if not found:
+            failures.append({"rule": "stamps", "message":
+                             f"{where}: no {name} line; expected {expected!r} ({source})"})
+            continue
+        if len(found) > 1:
+            failures.append({"rule": "stamps", "message":
+                             f"{where}: {len(found)} {name} lines; expected one, set to {expected!r}"})
+            continue
+        double, single, bare = found[0]
+        value = bare or double or single
+        if bare:
+            failures.append({"rule": "stamps", "message":
+                             f"{where}: {name} is {value}, not a string; expected {expected!r} ({source})"})
+        elif value != expected:
+            failures.append({"rule": "stamps", "message":
+                             f"{where}: {name} is {value!r}; expected {expected!r} ({source})"})
+    return failures
 
 
 def deprecated_uses(
@@ -497,7 +600,7 @@ def check_stray(r: Report, skill_dir: Path) -> None:
 
 def check_skill(
     skill_dir: Path, clash: set[str], retired: set[str], skills: set[str],
-    blocked: dict[str, str],
+    blocked: dict[str, str], stamps: Stamps,
 ) -> Report:
     folder = skill_dir.name
     r = Report(folder)
@@ -514,6 +617,8 @@ def check_skill(
     data = check_frontmatter(r, folder, text)
     if data is not None and isinstance(data.get("description"), str):
         check_description(r, data["description"], skills)
+    if data is not None:
+        check_stamps(r, data, stamps)
     check_size(r, text)
     check_file_refs(r, skill_dir, body)
     check_next(r, body)
@@ -526,7 +631,11 @@ def run(root: Path) -> tuple[dict, int]:
     clash: set[str] = set()
     retired: set[str] = set()
     blocked: dict[str, str] = {}
-    for loader in (load_clash_list, load_retired, load_deprecated):
+    stamps = Stamps("", "")
+    blocked_loaded = False
+    for loader in (load_clash_list, load_retired, load_deprecated, load_pin, load_plugin_version):
+        if loader is load_pin and not blocked_loaded:
+            continue  # the index already gave its one setup error
         try:
             result = loader(root)
         except SetupError as exc:
@@ -536,22 +645,29 @@ def run(root: Path) -> tuple[dict, int]:
             clash = result
         elif loader is load_retired:
             retired = result
-        else:
+        elif loader is load_deprecated:
             blocked = result
+            blocked_loaded = True
+        elif loader is load_pin:
+            stamps.pin = result
+        else:
+            stamps.plugin_version = result
 
     skills_dir = root / "skills"
     if not skills_dir.is_dir():
         errors.append(f"no skills folder at {skills_dir}")
     if errors:
-        return {"ok": False, "skills": [], "evals": [], "errors": errors}, 2
+        return {"ok": False, "skills": [], "evals": [], "repo": [], "errors": errors}, 2
 
     skill_dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir())
     names = {p.name for p in skill_dirs}
-    reports = [check_skill(p, clash, retired, names, blocked) for p in skill_dirs]
+    reports = [check_skill(p, clash, retired, names, blocked, stamps) for p in skill_dirs]
     evals = check_eval_prompts(root, blocked)
-    failed = any(r.errors for r in reports) or bool(evals)
+    repo = check_rpcn_check(root, stamps)
+    failed = any(r.errors for r in reports) or bool(evals) or bool(repo)
     result = {
-        "ok": not failed, "skills": [r.as_dict() for r in reports], "evals": evals, "errors": [],
+        "ok": not failed, "skills": [r.as_dict() for r in reports], "evals": evals,
+        "repo": repo, "errors": [],
     }
     return result, 1 if failed else 0
 
@@ -562,8 +678,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--root", type=Path, default=DEFAULT_ROOT,
-        help="repo root holding skills/, tools/clash-list.txt, retired.toml and "
-        "tools/shared/generated/components.json "
+        help="repo root holding skills/, tools/clash-list.txt, retired.toml, "
+        ".claude-plugin/plugin.json, tools/shared/generated/components.json and "
+        "tools/shared/rpcn_check/rpcn_check.py "
         "(default: this repo)",
     )
     args = parser.parse_args(argv)

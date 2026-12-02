@@ -11,7 +11,7 @@ floor (the first line) gives the components removed since the floor. Each
 binary is asked once: `list --format json-full`, reading each component's
 `status` (stable, beta, experimental, deprecated, or what else the binary says).
 
-Writes two things:
+Writes three things:
   tools/shared/generated/components.json
       {"schema": 1, "generated_by": "tools/gen_refs.py",
        "pin": "<newest>", "floor": "<floor>",
@@ -22,17 +22,25 @@ Writes two things:
   the `REFS_VERSION = ...` line of tools/shared/rpcn_check/rpcn_check.py,
       set to the newest pin; then the skills' copies are re-synced
       (tools/sync_shared.py).
+  the `rpcn-refs-version: "<pin>"` line in the `metadata:` block of each
+      skills/*/SKILL.md frontmatter, set to the newest pin (R3, AD-12). When
+      the line is absent it is added directly after `plugin-version:`; every
+      other byte of the file stays as it is. gen_refs owns this stamp; the
+      release tool stamps only `plugin-version`.
 
 The index serves the checks only (the validator, rpcn_check's refs_version).
 It is never copied into a skill, and nobody edits it by hand.
 
 Modes:
   generate (default)  write the files that differ, then sync. Exit 0.
-  --check             change nothing; exit 1 when the index or the
-                      REFS_VERSION line differs from a fresh run, naming it.
+  --check             change nothing; exit 1 when the index, the
+                      REFS_VERSION line or a SKILL.md `rpcn-refs-version`
+                      stamp differs from a fresh run, naming each file.
 
 Exit 2 for an environment error (a pinned binary missing or failing, an
-unreadable versions file, no REFS_VERSION line, an invalid skill manifest);
+unreadable versions file, no REFS_VERSION line, a SKILL.md whose frontmatter
+has no `metadata:` block with a `plugin-version:` line, an invalid skill
+manifest);
 nothing is written then. The manifests are validated before any write; only a
 copy that fails while being written (an OS error) can leave the two files
 written and the skills unsynced, and re-running syncs them.
@@ -70,6 +78,9 @@ FETCH_HINT = "run `uv run tools/fetch_rpcn.py`"
 NON_CATEGORIES = {"version", "date", "docs_format", "config"}
 
 _REFS_LINE_RE = re.compile(r"^REFS_VERSION\b.*$", re.MULTILINE)
+# Inside a SKILL.md `metadata:` block: an indented key line.
+_META_KEY_RE = re.compile(r"^(?P<indent>[ \t]+)(?P<key>[A-Za-z0-9_-]+):")
+SKILL_STAMP_KEY = "rpcn-refs-version"
 
 
 class GenError(Exception):
@@ -146,6 +157,57 @@ def render_rpcn_check(current: str, pin: str) -> str:
     return _REFS_LINE_RE.sub(lambda _m: refs_line(pin), current)
 
 
+def skill_stamp_line(indent: str, pin: str) -> str:
+    return f'{indent}{SKILL_STAMP_KEY}: "{pin}"'
+
+
+def render_skill_md(rel: str, current: str, pin: str) -> str:
+    """The SKILL.md with its `rpcn-refs-version` stamp set to the pin.
+
+    Only that one line changes, or is added after `plugin-version:`.
+    """
+    lines = current.splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        raise GenError(f"{rel} does not open with '---' YAML frontmatter")
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---"), None)
+    if end is None:
+        raise GenError(f"{rel} frontmatter is never closed")
+    meta = next((i for i in range(1, end) if lines[i].rstrip("\r\n").rstrip() == "metadata:"), None)
+    if meta is None:
+        raise GenError(f"{rel} frontmatter has no `metadata:` block")
+    stamp_at = plugin_at = None
+    indent = ""
+    for i in range(meta + 1, end):
+        m = _META_KEY_RE.match(lines[i])
+        if not m:
+            stripped = lines[i].strip()
+            if stripped and not stripped.startswith("#") and not lines[i][:1].isspace():
+                break  # the next top-level key ends the block
+            continue
+        if m.group("key") == SKILL_STAMP_KEY:
+            if stamp_at is not None:
+                raise GenError(f"{rel} has more than one `{SKILL_STAMP_KEY}:` line")
+            stamp_at = i
+        elif m.group("key") == "plugin-version":
+            plugin_at, indent = i, m.group("indent")
+    if stamp_at is not None:
+        line = lines[stamp_at]
+        eol = line[len(line.rstrip("\r\n")):]
+        lines[stamp_at] = skill_stamp_line(_META_KEY_RE.match(line).group("indent"), pin) + eol
+    elif plugin_at is not None:
+        line = lines[plugin_at]
+        eol = line[len(line.rstrip("\r\n")):] or "\n"
+        lines.insert(plugin_at + 1, skill_stamp_line(indent, pin) + eol)
+    else:
+        raise GenError(f"{rel} `metadata:` block has no `plugin-version:` line to put the stamp after")
+    return "".join(lines)
+
+
+def skill_md_files(root: Path) -> list[Path]:
+    skills = root / "skills"
+    return sorted(skills.glob("*/SKILL.md")) if skills.is_dir() else []
+
+
 def _write_atomic(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
@@ -178,6 +240,13 @@ def run(root: Path, check: bool) -> tuple[dict, int]:
             INDEX_REL: render_index(build_index(pin, floor, newest, oldest)),
             RPCN_CHECK_REL: render_rpcn_check(current_check, pin).encode("utf-8"),
         }
+        for skill_md in skill_md_files(root):
+            rel = skill_md.relative_to(root).as_posix()
+            try:
+                current_md = skill_md.read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise GenError(f"cannot read {rel}: {exc}") from exc
+            wanted[rel] = render_skill_md(rel, current_md, pin).encode("utf-8")
         if not check:
             # Validate the manifests before writing, so a bad shared.txt writes nothing.
             planned, sync_code = sync_shared.run(root, True)
@@ -223,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--check", action="store_true",
-        help="change nothing; exit 1 if the index or REFS_VERSION is out of date",
+        help="change nothing; exit 1 if the index, REFS_VERSION or a SKILL.md stamp is out of date",
     )
     parser.add_argument(
         "--root", type=Path, default=DEFAULT_ROOT,
