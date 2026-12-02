@@ -34,6 +34,29 @@ replaced_by = "rpcn-test"
 version = "0.1.0"
 """
 
+# A small index in the shape tools/gen_refs.py writes (story 4.1).
+COMPONENTS = {
+    "schema": 1,
+    "generated_by": "tools/gen_refs.py",
+    "pin": "4.120.0",
+    "floor": "4.100.0",
+    "components": {
+        "inputs": {"kafka": "deprecated", "kafka_franz": "deprecated",
+                   "pg_stream": "deprecated", "kafka_franz_extra": "stable",
+                   "redpanda": "stable", "generate": "stable"},
+        "outputs": {"kafka": "deprecated", "sql": "deprecated", "redpanda": "stable"},
+        "processors": {"sql": "deprecated", "mapping": "stable"},
+        "caches": {}, "rate-limits": {}, "buffers": {}, "metrics": {},
+        "tracers": {}, "scanners": {},
+        "bloblang-functions": {"meta": "deprecated", "count": "deprecated"},
+        "bloblang-methods": {"parse_timestamp": "deprecated"},
+    },
+    "removed_since_floor": {
+        "inputs": ["old_gone"], "outputs": [], "processors": [],
+        "bloblang-functions": ["gone_fn"],
+    },
+}
+
 DESCRIPTION = (
     'Checks pipelines. Use when the user says "lint my pipeline" or "test it". '
     "Not for writing pipelines."
@@ -81,11 +104,17 @@ class TreeCase(unittest.TestCase):
         (self.root / "tools").mkdir()
         (self.root / "tools" / "clash-list.txt").write_text(CLASH_LIST)
         (self.root / "retired.toml").write_text(RETIRED)
+        (self.root / "tools" / "shared" / "generated").mkdir(parents=True)
+        self.components_path.write_text(json.dumps(COMPONENTS))
         (self.root / "skills").mkdir()
         self.skill = self.make_skill("rpcn-test")
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    @property
+    def components_path(self) -> Path:
+        return self.root / "tools" / "shared" / "generated" / "components.json"
 
     def make_skill(
         self, folder: str, *, name: str | None = None, description: str = DESCRIPTION,
@@ -147,7 +176,7 @@ class CleanTree(TreeCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(
             out, {"ok": True, "skills": [{"skill": "rpcn-test", "errors": [], "warnings": []}],
-                  "errors": []},
+                  "evals": [], "errors": []},
         )
 
     def test_shared_txt_is_neither_error_nor_warning(self) -> None:
@@ -438,10 +467,154 @@ class Setup(TreeCase):
         code, out = self.validate()
         self.assertEqual(code, 0, out)
 
+    def test_component_index_missing(self) -> None:
+        self.components_path.unlink()
+        self.assert_setup_error("components.json is missing")
+
+    def test_component_index_not_json(self) -> None:
+        self.components_path.write_text("{not json")
+        self.assert_setup_error("not valid JSON")
+
+    def test_component_index_wrong_shape(self) -> None:
+        self.components_path.write_text(json.dumps({"components": [], "floor": "4.100.0",
+                                                    "removed_since_floor": {}}))
+        self.assert_setup_error("'components' must be an object")
+
     def test_skills_folder_absent(self) -> None:
         import shutil
         shutil.rmtree(self.root / "skills")
         self.assert_setup_error("no skills folder")
+
+
+class Deprecated(TreeCase):
+    """The `deprecated` rule (epic 4 R2, AD-11): components used as components."""
+
+    def write_ref(self, text: str) -> None:
+        (self.skill / "references" / "guide.md").write_text(text)
+
+    def write_prompt(self, case: str, text: str) -> Path:
+        path = self.root / "evals" / case / "prompt.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("---\nmax_turns: 2\n---\n\n" + text)
+        return path
+
+    def assert_passes(self) -> None:
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["evals"], [])
+        self.assertEqual(self.report(out, "rpcn-test")["errors"], [])
+
+    def test_code_span_in_reference(self) -> None:
+        self.write_ref("# guide\n\nRead from `kafka` here.\n")
+        rep = self.assert_rule_error(
+            "rpcn-test", "deprecated", fragment="references/guide.md:3 uses `kafka`",
+        )
+        msg = next(e["message"] for e in rep["errors"] if e["rule"] == "deprecated")
+        self.assertIn("deprecated (inputs, outputs)", msg)
+
+    def test_fenced_yaml_key(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ninput:\n  kafka:\n    topics: [a]\n```\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:5 uses `kafka`")
+
+    def test_fenced_list_item_key(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ninputs:\n  - kafka_franz:\n      topics: [a]\n```\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated", fragment="references/guide.md:5 uses `kafka_franz`",
+        )
+
+    def test_key_style_span_in_skill_md(self) -> None:
+        body = BODY.format(name="rpcn-test").replace("## Next", "Not `pg_stream:`.\n\n## Next")
+        self.write_skill_md(self.skill, name="rpcn-test", body=body)
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="SKILL.md:")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="`pg_stream`")
+
+    def test_removed_component(self) -> None:
+        self.write_ref("# guide\n\nUse `old_gone`.\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated", fragment="removed since 4.100.0 (inputs)",
+        )
+
+    def test_prose_passes(self) -> None:
+        self.write_ref("# guide\n\nWrite a Kafka Connect config; kafka is fine in a sentence.\n")
+        self.write_prompt("rpcn-test__miss_kafka_connect",
+                          "Write a Kafka Connect connector config for the JDBC sink.\n")
+        self.write_prompt("rpcn-author__miss_kafka_connect",
+                          "Set up Kafka Connect to read the orders topic.\n")
+        self.assert_passes()
+
+    def test_not_a_component_passes(self) -> None:
+        self.write_ref(
+            "# guide\n\n`meta error = error()`, `batching.count: <N>`, `kafka_franz_extra`,\n"
+            "`redpanda`, `gone_fn` and `parse_timestamp`.\n\n"
+            "```yaml\nmeta:\n  count: 3\nkafka_franz_extra:\n  x: 1\n```\n"
+        )
+        self.assert_passes()
+
+    def test_eval_prompt(self) -> None:
+        self.write_prompt("rpcn-test__trigger_x", "Lint my pipeline that reads `kafka`.\n")
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.report(out, "rpcn-test")["errors"], [])
+        self.assertEqual(len(out["evals"]), 1, out)
+        hit = out["evals"][0]
+        self.assertEqual(hit["rule"], "deprecated")
+        self.assertIn("evals/rpcn-test__trigger_x/prompt.md:5 uses `kafka`", hit["message"])
+
+    def test_nested_fences(self) -> None:
+        # A 4-backtick block holds ```json and ```diff blocks. A reader that
+        # ignores fence length closes the outer fence at line 4, so it misses
+        # the `kafka:` key on line 5 and flags the span on line 6, which is
+        # code. The span after the block on line 13 is prose.
+        self.write_ref(
+            "# guide\n\n"
+            "````markdown\n"   # 3
+            "```json\n"        # 4
+            "kafka:\n"         # 5
+            "say `kafka`\n"    # 6
+            "```\n"            # 7
+            "```diff\n"        # 8
+            "+x\n"             # 9
+            "```\n"            # 10
+            "````\n"           # 11
+            "\n"               # 12
+            "Then `kafka`.\n"  # 13
+        )
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        msgs = [e["message"] for e in self.report(out, "rpcn-test")["errors"]
+                if e["rule"] == "deprecated"]
+        lines = sorted(int(m.split(":")[1].split()[0]) for m in msgs)
+        self.assertEqual(lines, [5, 13], msgs)
+
+    def test_fence_with_info_string_does_not_close(self) -> None:
+        self.write_ref("# guide\n\n```yaml\n```bash\n  kafka:\n```\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:5 ")
+
+    def test_diff_added_line_fails(self) -> None:
+        self.write_ref("# guide\n\n```diff\n--- a.yaml\n+++ b.yaml\n@@ -1 +1 @@\n"
+                       " input:\n+    - kafka:\n```\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:8 ")
+
+    def test_diff_context_line_fails(self) -> None:
+        self.write_ref("# guide\n\n```diff\n input:\n   kafka:\n```\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:5 ")
+
+    def test_diff_removed_line_passes(self) -> None:
+        self.write_ref("# guide\n\n```diff\n input:\n-  kafka:\n+  redpanda:\n```\n")
+        self.assert_passes()
+
+    def test_non_markdown_reference_is_all_code(self) -> None:
+        (self.skill / "references" / "example.yaml").write_text("input:\n  kafka:\n    topics: [a]\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/example.yaml:2 ")
+
+    def test_sources_and_generated_not_scanned(self) -> None:
+        (self.skill / "references" / "SOURCES.md").write_text("`kafka`\n")
+        (self.skill / "references" / "generated").mkdir()
+        (self.skill / "references" / "generated" / "x.md").write_text("`kafka`\n")
+        code, out = self.validate()
+        rep = self.report(out, "rpcn-test")
+        self.assertEqual([e for e in rep["errors"] if e["rule"] == "deprecated"], [], rep)
 
 
 class RealRepo(unittest.TestCase):
@@ -457,6 +630,33 @@ class RealRepo(unittest.TestCase):
         # Story 2.10: SKILL.md names references/design-format.md for the
         # Design check, which cleared the last file-refs warning.
         self.assertEqual(rep["warnings"], [], rep)
+        # Story 4.3: no skill file or eval prompt uses a deprecated component.
+        self.assertEqual(out["evals"], [])
+
+    def test_reference_with_kafka_fails(self) -> None:
+        # Story 4.3 acceptance: a copy of the repo where one reference says
+        # `kafka` fails, naming the file and line.
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in ("skills", "evals"):
+                shutil.copytree(REPO_ROOT / rel, root / rel,
+                                ignore=shutil.ignore_patterns("results"))
+            for rel in ("tools/clash-list.txt", "retired.toml",
+                        "tools/shared/generated/components.json"):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO_ROOT / rel, root / rel)
+            ref = root / "skills" / "rpcn-test" / "references" / "lint-errors.md"
+            lines = ref.read_text().count("\n")
+            with ref.open("a") as f:
+                f.write("\nRead from `kafka`.\n")
+            code, out = run_validate(root)
+            self.assertEqual(code, 1, out)
+            rep = next(s for s in out["skills"] if s["skill"] == "rpcn-test")
+            self.assertIn(
+                f"references/lint-errors.md:{lines + 2} uses `kafka`",
+                " ".join(e["message"] for e in rep["errors"] if e["rule"] == "deprecated"),
+            )
 
     def test_rpcn_author_has_no_warnings(self) -> None:
         # Story 2.4: the new skill is clean, and names its sibling in "Not for".

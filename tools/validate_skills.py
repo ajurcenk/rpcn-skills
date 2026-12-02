@@ -23,16 +23,35 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                SKILL.md never names is a warning
   next         a `## Next` heading, with no `## Step` heading after it
   stray-files  no `__pycache__/`, `*.pyc` or `.DS_Store` inside the skill
+  deprecated   no component that tools/shared/generated/components.json marks
+               `deprecated`, or lists in `removed_since_floor`, is used as a
+               component in SKILL.md or a file under references/ (AD-11).
+               Used as a component means a code span that is exactly the
+               name or `<name>:`, or, in fenced code, a line whose YAML key
+               is the name (`<indent>[- ]<name>:`). Plain prose never
+               matches. Only the component categories are read (inputs,
+               outputs, processors, caches, rate-limits, buffers, metrics,
+               tracers, scanners); Bloblang functions and methods are not.
+               Fences nest as in CommonMark; in a `diff` fence only added
+               and context lines count. A reference that is not `.md` is
+               read as all code. Generated files and SOURCES.md are not
+               scanned.
+
+The `deprecated` rule also scans every eval prompt, evals/*/prompt.md. Those
+failures belong to no skill, so they go in the top-level `evals` list, each
+naming the prompt's path from the repo root.
 
 Prints one JSON object:
   {"ok": bool,
    "skills": [{"skill", "errors": [{"rule", "message"}],
                "warnings": [{"rule", "message"}]}],
+   "evals": [{"rule", "message"}],
    "errors": [str]}
 
-Exit 0 when no skill breaks a rule (warnings allowed), 1 when one does, and
-2 when the validator can't run: tools/clash-list.txt or retired.toml is
-missing or malformed, or skills/ is absent.
+Exit 0 when no skill or eval prompt breaks a rule (warnings allowed), 1 when
+one does, and 2 when the validator can't run: tools/clash-list.txt,
+retired.toml or tools/shared/generated/components.json is missing or
+malformed, or skills/ is absent.
 
 Run: uv run tools/validate_skills.py [--root <dir>]
 """
@@ -51,6 +70,12 @@ import yaml
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 CLASH_LIST = Path("tools") / "clash-list.txt"
 RETIRED = Path("retired.toml")
+COMPONENTS = Path("tools") / "shared" / "generated" / "components.json"
+COMPONENT_CATEGORIES = (
+    "inputs", "outputs", "processors", "caches", "rate-limits", "buffers",
+    "metrics", "tracers", "scanners",
+)
+NOT_SCANNED = {"SOURCES.md"}
 
 PREFIX = "rpcn-"
 MAX_NAME = 64
@@ -69,7 +94,14 @@ REF_RE = re.compile(
     r"((?:references|scripts)/[^\s`'\"()\[\],;:]*)"
 )
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# CommonMark fence: up to 3 spaces of indent (more inside list items here),
+# 3 or more of one character, then the info string.
+FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+# A code span on one line: a run of backticks, its content, the same run.
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+# In fenced code: a YAML key, optionally a list item's (`- name:`).
+YAML_KEY_RE = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_-]+):(?:\s|$)")
 STRAY_DIRS = {"__pycache__"}
 STRAY_FILES = {".DS_Store"}
 STRAY_SUFFIXES = {".pyc"}
@@ -132,6 +164,138 @@ def load_retired(root: Path) -> set[str]:
             raise SetupError(f"{where}: unknown key(s) {unknown}")
         names.add(normalize(entry["name"].strip()))
     return names
+
+
+def load_deprecated(root: Path) -> dict[str, str]:
+    """Map each blocked component name to why: its categories and status."""
+    path = root / COMPONENTS
+    where = COMPONENTS.as_posix()
+    if not path.is_file():
+        raise SetupError(f"component index {where} is missing (run tools/gen_refs.py)")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise SetupError(f"{where}: not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SetupError(f"{where}: not a JSON object")
+    components = data.get("components")
+    removed = data.get("removed_since_floor")
+    floor = data.get("floor")
+    if not isinstance(components, dict):
+        raise SetupError(f"{where}: 'components' must be an object")
+    if not isinstance(removed, dict):
+        raise SetupError(f"{where}: 'removed_since_floor' must be an object")
+    if not isinstance(floor, str) or not floor:
+        raise SetupError(f"{where}: 'floor' must be a version string")
+
+    # name -> {status text: [categories]}
+    found: dict[str, dict[str, list[str]]] = {}
+    for category in COMPONENT_CATEGORIES:
+        statuses = components.get(category, {})
+        if not isinstance(statuses, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in statuses.items()
+        ):
+            raise SetupError(f"{where}: components.{category} must map names to statuses")
+        gone = removed.get(category, [])
+        if not isinstance(gone, list) or not all(isinstance(n, str) for n in gone):
+            raise SetupError(f"{where}: removed_since_floor.{category} must be a list of names")
+        for name, status in statuses.items():
+            if status == "deprecated":
+                found.setdefault(name, {}).setdefault("deprecated", []).append(category)
+        for name in gone:
+            found.setdefault(name, {}).setdefault(f"removed since {floor}", []).append(category)
+    return {
+        name: "; ".join(f"{status} ({', '.join(cats)})" for status, cats in why.items())
+        for name, why in sorted(found.items())
+    }
+
+
+def deprecated_uses(
+    text: str, blocked: dict[str, str], *, all_code: bool = False,
+) -> list[tuple[int, str]]:
+    """(line number, name) for each blocked name used as a component.
+
+    Fences follow CommonMark: a fence closes only on the same character, at
+    least as long, with no info string, so shorter fences inside are code. In
+    a `diff` fence the one-character prefix is dropped, and removed lines and
+    headers are skipped. With all_code, every line is fenced code.
+    """
+    hits: list[tuple[int, str]] = []
+    fence: tuple[str, int, bool] | None = None  # (char, length, is diff)
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if all_code:
+            code: str | None = line
+        else:
+            m = FENCE_OPEN_RE.match(line)
+            if fence is None:
+                if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                    info = m.group(2).split()
+                    fence = (m.group(1)[0], len(m.group(1)), bool(info) and info[0] == "diff")
+                    continue
+            elif (
+                m and m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1]
+                and not m.group(2).strip()
+            ):
+                fence = None
+                continue
+            code = line if fence is not None else None
+            if fence is not None and fence[2]:
+                if code.startswith(("---", "+++", "@@", "-")) or not code:
+                    code = ""
+                elif code[0] in "+ ":
+                    code = code[1:]
+        if code is not None:
+            k = YAML_KEY_RE.match(code)
+            if k and k.group(1) in blocked:
+                hits.append((lineno, k.group(1)))
+            continue
+        seen: set[str] = set()
+        for span in CODE_SPAN_RE.finditer(line):
+            content = span.group(2).strip()
+            name = content[:-1] if content.endswith(":") else content
+            if name in blocked and name not in seen:
+                seen.add(name)
+                hits.append((lineno, name))
+    return hits
+
+
+def deprecated_messages(path: Path, label: str, blocked: dict[str, str]) -> list[str]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return []  # not a text file
+    all_code = path.suffix != ".md"
+    return [
+        f"{label}:{lineno} uses `{name}` as a component, which is {blocked[name]}"
+        for lineno, name in deprecated_uses(text, blocked, all_code=all_code)
+    ]
+
+
+def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, str]) -> None:
+    files = [skill_dir / "SKILL.md"]
+    refs_dir = skill_dir / "references"
+    if refs_dir.is_dir():
+        files += sorted(p for p in refs_dir.rglob("*") if p.is_file())
+    for path in files:
+        rel = path.relative_to(skill_dir)
+        if (
+            not path.is_file()
+            or path.name in NOT_SCANNED | STRAY_FILES
+            or path.suffix in STRAY_SUFFIXES
+            or "generated" in rel.parts
+            or STRAY_DIRS & set(rel.parts)
+        ):
+            continue
+        for message in deprecated_messages(path, rel.as_posix(), blocked):
+            r.error("deprecated", message)
+
+
+def check_eval_prompts(root: Path, blocked: dict[str, str]) -> list[dict]:
+    return [
+        {"rule": "deprecated", "message": message}
+        for path in sorted((root / "evals").glob("*/prompt.md"))
+        for message in deprecated_messages(path, path.relative_to(root).as_posix(), blocked)
+    ]
 
 
 def split_frontmatter(text: str) -> tuple[str | None, str]:
@@ -331,7 +495,10 @@ def check_stray(r: Report, skill_dir: Path) -> None:
             r.error("stray-files", f"{rel} must not be in the skill")
 
 
-def check_skill(skill_dir: Path, clash: set[str], retired: set[str], skills: set[str]) -> Report:
+def check_skill(
+    skill_dir: Path, clash: set[str], retired: set[str], skills: set[str],
+    blocked: dict[str, str],
+) -> Report:
     folder = skill_dir.name
     r = Report(folder)
     check_name(r, folder, clash, retired)
@@ -350,6 +517,7 @@ def check_skill(skill_dir: Path, clash: set[str], retired: set[str], skills: set
     check_size(r, text)
     check_file_refs(r, skill_dir, body)
     check_next(r, body)
+    check_deprecated(r, skill_dir, blocked)
     return r
 
 
@@ -357,7 +525,8 @@ def run(root: Path) -> tuple[dict, int]:
     errors: list[str] = []
     clash: set[str] = set()
     retired: set[str] = set()
-    for loader in (load_clash_list, load_retired):
+    blocked: dict[str, str] = {}
+    for loader in (load_clash_list, load_retired, load_deprecated):
         try:
             result = loader(root)
         except SetupError as exc:
@@ -365,20 +534,26 @@ def run(root: Path) -> tuple[dict, int]:
             continue
         if loader is load_clash_list:
             clash = result
-        else:
+        elif loader is load_retired:
             retired = result
+        else:
+            blocked = result
 
     skills_dir = root / "skills"
     if not skills_dir.is_dir():
         errors.append(f"no skills folder at {skills_dir}")
     if errors:
-        return {"ok": False, "skills": [], "errors": errors}, 2
+        return {"ok": False, "skills": [], "evals": [], "errors": errors}, 2
 
     skill_dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir())
     names = {p.name for p in skill_dirs}
-    reports = [check_skill(p, clash, retired, names) for p in skill_dirs]
-    failed = any(r.errors for r in reports)
-    return {"ok": not failed, "skills": [r.as_dict() for r in reports], "errors": []}, 1 if failed else 0
+    reports = [check_skill(p, clash, retired, names, blocked) for p in skill_dirs]
+    evals = check_eval_prompts(root, blocked)
+    failed = any(r.errors for r in reports) or bool(evals)
+    result = {
+        "ok": not failed, "skills": [r.as_dict() for r in reports], "evals": evals, "errors": [],
+    }
+    return result, 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -387,7 +562,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--root", type=Path, default=DEFAULT_ROOT,
-        help="repo root holding skills/, tools/clash-list.txt and retired.toml "
+        help="repo root holding skills/, tools/clash-list.txt, retired.toml and "
+        "tools/shared/generated/components.json "
         "(default: this repo)",
     )
     args = parser.parse_args(argv)
