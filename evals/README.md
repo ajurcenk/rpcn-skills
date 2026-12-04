@@ -277,3 +277,28 @@ requests" (Settings -> Actions -> General -> Workflow permissions). With it
 off, the job pushes the branch and fails naming the setting; open the pull
 request by hand (`gh pr create --head pin-roll/v<version>`) or delete the
 branch and re-run.
+
+## Releasing
+
+`tools/release.py` cuts a plugin release in two steps, with an eval record
+between them, so the released bytes are the evaluated bytes (R6, AD-12,
+AD-14). Both steps run only from a green `main`: the branch is `main`, `HEAD`
+equals `origin/main` after a fetch, the newest `ci.yml` run on `main` is for
+`HEAD` and concluded `success`, the version is `X.Y.Z` and newer than
+`plugin.json`'s, and no `v<version>` tag exists locally or on `origin`.
+
+1. `uv run tools/release.py prepare <version>` on a clean tree (untracked
+   files count) writes the version to `.claude-plugin/plugin.json`, each
+   SKILL.md's `metadata.plugin-version` and `PLUGIN_VERSION` in
+   `tools/shared/rpcn_check/rpcn_check.py`, syncs the skills' copies and runs
+   the validator. It commits nothing, and a red validator puts every file
+   back. `rpcn-refs-version` stays `gen_refs`'s.
+2. `uv run tools/run_evals.py` records a run for the stamped skills (the stamp
+   changes `skills/`, so the previous record no longer matches).
+3. `uv run tools/release.py tag <version>` accepts only `prepare`'s files plus
+   that one passing record under `evals/results/`, and names anything else.
+   It commits them as one stamp commit and tags it `v<version>`. If tagging
+   fails the commit stays, and the message gives the `git tag` command.
+
+The tool never pushes. Push `main` and the tag yourself:
+`git push origin main v<version>`.
