@@ -3,7 +3,7 @@ title: 'A mining tool proposes failure-mode candidates from GitHub issues'
 type: 'feature'
 ticket: '7'
 created: '2026-12-04'
-status: 'built'
+status: 'done'
 baseline_revision: '9df7418334fede3f72a7f9073d74fbabd663eee2'
 route: 'full'
 route_source: 'auto'
@@ -119,3 +119,5 @@ context:
 - `RPCN_TEST_BINARIES=/home/aleksejjurcenko/projects/clients/personal/rpcn-skills/.cache/rpcn/4.100.0/redpanda-connect:/home/aleksejjurcenko/projects/clients/personal/rpcn-skills/.cache/rpcn/4.120.0/redpanda-connect uv run --with pytest pytest tools/shared/rpcn_check/tests tools/tests -q`: expected all pass.
 - `uv run tools/validate_skills.py`, `uv run tools/gen_refs.py --check`, `uv run tools/sync_shared.py --check`: expected exit 0.
 - No eval record: nothing under `skills/` changes.
+
+Pushed: `9df7418..3deba2e` on 2026-12-04; CI run 47409270105 green (mine_failure_modes tests step included).
