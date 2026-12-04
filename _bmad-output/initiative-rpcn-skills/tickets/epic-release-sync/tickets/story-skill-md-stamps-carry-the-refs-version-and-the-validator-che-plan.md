@@ -3,7 +3,7 @@ title: 'SKILL.md stamps carry the refs version, and the validator checks them'
 type: 'feature'
 ticket: '4'
 created: '2026-12-02'
-status: 'built'
+status: 'done'
 baseline_revision: '061b740b3c3c8269ac2382bf386e02a7ca561d87'
 route: 'full'
 route_source: 'auto'
@@ -120,3 +120,4 @@ A stamp that is missing also fails.
 - `RPCN_TEST_BINARIES=<abs 4.100.0>:<abs 4.120.0> uv run --with pytest pytest tools/shared/rpcn_check/tests tools/tests -q`: expected all pass.
 - `uv run tools/validate_skills.py`, `uv run tools/gen_refs.py --check` and `uv run tools/sync_shared.py --check`: expected exit 0.
 - No record yet. It runs after story 4.5, covering 4.3, 4.4 and 4.5.
+- **Pushed:** `633d94a..a421f9a`, stories 4.3, 4.4 and 4.5 with their shared record `2026-12-02-04434bf82f00.json`. CI run 47379265755 was green.

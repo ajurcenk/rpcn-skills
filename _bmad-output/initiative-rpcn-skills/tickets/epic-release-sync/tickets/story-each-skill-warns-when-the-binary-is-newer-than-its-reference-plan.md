@@ -3,7 +3,7 @@ title: 'Each skill warns when the binary is newer than its references'
 type: 'feature'
 ticket: '5'
 created: '2026-12-02'
-status: 'built'
+status: 'done'
 baseline_revision: '3921ff616c61c443f1eb498315aa5ce1614a798b'
 route: 'full'
 route_source: 'auto'
@@ -109,3 +109,4 @@ context:
 - In T: `uv run --with pytest pytest tests -q`: expected all pass.
 - The shared eval record (stories 4.3–4.5) runs after review. It's run by me, not by the implementer.
 - **Record:** `evals/results/2026-12-02-04434bf82f00.json` passed (trigger accuracy 1.0; 80 scenarios 2/2 on 4.120.0, lint on 4.100.0 and 4.120.0; $90.44). It covers stories 4.3, 4.4 and 4.5. In all six `newer_binary` runs, the warning is in both the reply and `open_questions` (checked by hand from T `runs/20261202-164134/results.json`).
+- **Pushed:** `633d94a..a421f9a`, stories 4.3, 4.4 and 4.5 with their shared record `2026-12-02-04434bf82f00.json`. CI run 47379265755 was green.
