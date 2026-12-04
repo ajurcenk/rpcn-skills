@@ -42,6 +42,15 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                equals the index's `pin` (R3, AD-12). A missing stamp fails.
                tools/gen_refs.py writes rpcn-refs-version; the release tool
                writes plugin-version.
+  failure-modes  references/failure-modes.md exists and has at least one
+               entry (R7, AD-11). An entry is a `## <title>` section whose
+               bullets are exactly, in order: `- **Symptom:**`,
+               `- **Cause:**`, `- **Fix:**`, `- **Source:**` with a
+               https://github.com/redpanda-data/connect/issues/<n> URL, and
+               `- **Fixed in:**` with an X.Y.Z version or `open`.
+               Symptom, Cause and Fix have text. The file's first line is
+               `# Failure modes`, with a sentence before the first `##`.
+               Each failure names the entry and the missing or bad bullet.
 
 The `deprecated` rule also scans every eval prompt, evals/*/prompt.md. Those
 failures belong to no skill, so they go in the top-level `evals` list, each
@@ -573,6 +582,87 @@ def check_file_refs(r: Report, skill_dir: Path, text: str) -> None:
                 r.warn("file-refs", f"{rel} is never named in SKILL.md")
 
 
+FAILURE_MODES = "references/failure-modes.md"
+FM_LABELS = ("Symptom", "Cause", "Fix", "Source", "Fixed in")
+FM_BULLET_RE = re.compile(r"^- \*\*([^*]+):\*\*\s*(.*)$")
+FM_SOURCE_RE = re.compile(r"https://github\.com/redpanda-data/connect/issues/[1-9][0-9]*")
+FM_FIXED_RE = re.compile(r"(?:[0-9]+\.[0-9]+\.[0-9]+|open)")
+
+
+def failure_mode_entries(text: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each `## ` section outside fences, as (title, [(label, value)]) for its
+    top-level bullets. A line that is not a bullet is a continuation."""
+    entries: list[tuple[str, list[tuple[str, str]]]] = []
+    fence: str | None = None
+    for line in text.splitlines():
+        m = FENCE_RE.match(line)
+        if m:
+            if fence is None:
+                fence = m.group(1)
+            elif m.group(1) == fence:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        h = HEADING_RE.match(line)
+        if h:
+            if len(h.group(1)) == 2:
+                entries.append((h.group(2).strip(), []))
+            continue
+        if not entries or not line.startswith("- "):
+            continue
+        b = FM_BULLET_RE.match(line)
+        entries[-1][1].append((b.group(1).strip(), b.group(2).strip()) if b else (line[2:].strip(), ""))
+    return entries
+
+
+def check_failure_modes(r: Report, skill_dir: Path) -> None:
+    path = skill_dir / FAILURE_MODES
+    if not path.is_file():
+        r.error("failure-modes", f"the skill has no {FAILURE_MODES}")
+        return
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "# Failure modes":
+        r.error("failure-modes", f"{FAILURE_MODES} does not start with '# Failure modes'")
+    else:
+        intro = []
+        for line in lines[1:]:
+            if line.startswith("## "):
+                break
+            intro.append(line.strip())
+        if not any(intro):
+            r.error("failure-modes", f"{FAILURE_MODES} has no sentence before its first entry")
+    entries = failure_mode_entries(text)
+    if not entries:
+        r.error("failure-modes", f"{FAILURE_MODES} has no entry (a '## <title>' section)")
+        return
+    for title, bullets in entries:
+        where = f"{FAILURE_MODES} entry {title!r}"
+        labels = [label for label, _ in bullets]
+        if labels != list(FM_LABELS):
+            missing = [x for x in FM_LABELS if x not in labels]
+            extra = [x for x in labels if x not in FM_LABELS]
+            if missing:
+                r.error("failure-modes", f"{where} has no '{missing[0]}' bullet")
+            elif extra:
+                r.error("failure-modes", f"{where} has a bullet '{extra[0]}' that is not one of the five")
+            else:
+                r.error("failure-modes", f"{where} has its bullets out of order: {', '.join(labels)}; "
+                        f"they must be {', '.join(FM_LABELS)}")
+            continue
+        values = dict(bullets)
+        for label in ("Symptom", "Cause", "Fix"):
+            if not values[label]:
+                r.error("failure-modes", f"{where} has an empty '{label}' bullet")
+        if not FM_SOURCE_RE.fullmatch(values["Source"]):
+            r.error("failure-modes", f"{where} has a 'Source' that is not a "
+                    f"https://github.com/redpanda-data/connect/issues/<n> URL: {values['Source']!r}")
+        if not FM_FIXED_RE.fullmatch(values["Fixed in"]):
+            r.error("failure-modes", f"{where} has a 'Fixed in' that is not X.Y.Z or 'open': "
+                    f"{values['Fixed in']!r}")
+
+
 def check_next(r: Report, body: str) -> None:
     heads = headings(body)
     next_at = next(
@@ -623,6 +713,7 @@ def check_skill(
     check_file_refs(r, skill_dir, body)
     check_next(r, body)
     check_deprecated(r, skill_dir, blocked)
+    check_failure_modes(r, skill_dir)
     return r
 
 

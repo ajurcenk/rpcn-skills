@@ -53,6 +53,8 @@ samples. A mapping of 3 lines or less, such as `root = this`, stays inline.
 - Only `mapping` processors: a `mutation`, a `branch` or `workflow`
   processor's inner mappings, and mappings inside an input or output stay
   inline.
+- In a `branch`'s `result_map`, read a key the branch set with
+  `metadata("<key>")`, not `@<key>` (see `failure-modes.md`).
 - Lint checks the file through the pipeline, so Step 6 needs no extra
   command.
 - If the `.blobl` file already exists, never write over it: ask in the

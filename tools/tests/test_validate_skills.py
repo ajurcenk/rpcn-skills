@@ -70,6 +70,20 @@ DESCRIPTION = (
     "Not for writing pipelines."
 )
 
+FAILURE_MODES = """\
+# Failure modes
+
+Known pitfalls this skill watches for.
+
+## A pitfall
+
+- **Symptom:** a value comes out wrong.
+- **Cause:** the component reads the old message.
+- **Fix:** read the new one.
+- **Source:** https://github.com/redpanda-data/connect/issues/2293
+- **Fixed in:** open
+"""
+
 BODY = """\
 # {name}
 
@@ -83,7 +97,7 @@ uv run ${{CLAUDE_SKILL_DIR}}/scripts/tool.py lint
 
 ## Next
 
-- Errors found: re-run {name}.
+- Errors found: re-run {name}; see `references/failure-modes.md`.
 """
 
 
@@ -144,6 +158,7 @@ class TreeCase(unittest.TestCase):
         (skill / "references").mkdir(parents=True)
         (skill / "scripts").mkdir()
         (skill / "references" / "guide.md").write_text("# guide\n")
+        (skill / "references" / "failure-modes.md").write_text(FAILURE_MODES)
         (skill / "scripts" / "tool.py").write_text("print('hi')\n")
         self.write_skill_md(
             skill, name=folder if name is None else name, description=description,
@@ -788,6 +803,89 @@ class StampsRule(TreeCase):
         self.assertTrue(any("'pin'" in e for e in out["errors"]), out)
 
 
+class FailureModesRule(TreeCase):
+    """The `failure-modes` rule (epic 4 R7, AD-11)."""
+
+    @property
+    def fm(self) -> Path:
+        return self.skill / "references" / "failure-modes.md"
+
+    def test_shipped_shape_passes(self) -> None:
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.report(out, "rpcn-test")["errors"], [])
+
+    def test_no_file(self) -> None:
+        self.fm.unlink()
+        body = BODY.format(name="rpcn-test").replace("; see `references/failure-modes.md`", "")
+        self.write_skill_md(self.skill, name="rpcn-test", body=body)
+        rep = self.assert_rule_error("rpcn-test", "failure-modes", fragment="no references/failure-modes.md")
+        self.assertEqual(rep["skill"], "rpcn-test")
+
+    def test_heading_only(self) -> None:
+        self.fm.write_text("# Failure modes\n\nKnown pitfalls.\n")
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="has no entry")
+
+    def test_missing_bullet(self) -> None:
+        self.fm.write_text(FAILURE_MODES.replace("- **Cause:** the component reads the old message.\n", ""))
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="entry 'A pitfall' has no 'Cause' bullet")
+
+    def test_bullets_out_of_order(self) -> None:
+        text = FAILURE_MODES.replace(
+            "- **Symptom:** a value comes out wrong.\n- **Cause:** the component reads the old message.\n",
+            "- **Cause:** the component reads the old message.\n- **Symptom:** a value comes out wrong.\n",
+        )
+        self.fm.write_text(text)
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="entry 'A pitfall' has its bullets out of order")
+
+    def test_extra_bullet(self) -> None:
+        self.fm.write_text(FAILURE_MODES.replace("- **Fixed in:** open\n", "- **Fixed in:** open\n- **Note:** x\n"))
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="'Note'")
+
+    def test_source_not_a_connect_issue(self) -> None:
+        for bad in ("https://github.com/redpanda-data/benthos/issues/12",
+                    "https://github.com/redpanda-data/connect/pull/2293", "#2293"):
+            with self.subTest(source=bad):
+                self.fm.write_text(FAILURE_MODES.replace(
+                    "https://github.com/redpanda-data/connect/issues/2293", bad))
+                self.assert_rule_error("rpcn-test", "failure-modes",
+                                       fragment="entry 'A pitfall' has a 'Source' that is not")
+
+    def test_fixed_in_not_a_version(self) -> None:
+        for bad in ("soon", "4.104", "v4.104.0"):
+            with self.subTest(fixed_in=bad):
+                self.fm.write_text(FAILURE_MODES.replace("- **Fixed in:** open", f"- **Fixed in:** {bad}"))
+                self.assert_rule_error("rpcn-test", "failure-modes",
+                                       fragment="entry 'A pitfall' has a 'Fixed in' that is not")
+
+    def test_first_line_not_the_heading(self) -> None:
+        self.fm.write_text(FAILURE_MODES.replace("# Failure modes\n", "# Pitfalls\n", 1))
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="does not start with '# Failure modes'")
+
+    def test_no_sentence_before_first_entry(self) -> None:
+        self.fm.write_text(FAILURE_MODES.replace("Known pitfalls this skill watches for.\n", ""))
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="no sentence before its first entry")
+
+    def test_empty_symptom_cause_or_fix(self) -> None:
+        for label, line in (("Symptom", "- **Symptom:** a value comes out wrong."),
+                            ("Cause", "- **Cause:** the component reads the old message."),
+                            ("Fix", "- **Fix:** read the new one.")):
+            with self.subTest(bullet=label):
+                self.fm.write_text(FAILURE_MODES.replace(line, f"- **{label}:**"))
+                self.assert_rule_error("rpcn-test", "failure-modes",
+                                       fragment=f"entry 'A pitfall' has an empty '{label}' bullet")
+
+    def test_fixed_in_version_passes(self) -> None:
+        self.fm.write_text(FAILURE_MODES.replace("- **Fixed in:** open", "- **Fixed in:** 4.104.0"))
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+
+    def test_every_entry_is_checked(self) -> None:
+        second = FAILURE_MODES.split("## A pitfall")[1].replace("- **Fix:** read the new one.\n", "")
+        self.fm.write_text(FAILURE_MODES + "\n## Another" + second)
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="entry 'Another' has no 'Fix' bullet")
+
+
 class RealRepo(unittest.TestCase):
     def test_repo_passes(self) -> None:
         code, out = run_validate(REPO_ROOT)
@@ -799,8 +897,10 @@ class RealRepo(unittest.TestCase):
         # Story 2.3 brought SKILL.md under the 1,200-token budget (AD-9).
         self.assertNotIn("size", rules)
         # Story 2.10: SKILL.md names references/design-format.md for the
-        # Design check, which cleared the last file-refs warning.
-        self.assertEqual(rep["warnings"], [], rep)
+        # Design check, which cleared the last file-refs warning. Story 4.8:
+        # failure-modes.md is reached from a reference, not SKILL.md (no
+        # room under the cap), so its warning is accepted.
+        self.assertEqual(rep["warnings"], [FAILURE_MODES_UNNAMED], rep)
         # Story 4.3: no skill file or eval prompt uses a deprecated component.
         self.assertEqual(out["evals"], [])
         # Story 4.4: every stamp matches plugin.json and the index's pin.
@@ -840,7 +940,22 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(code, 0, out)
         rep = next(s for s in out["skills"] if s["skill"] == "rpcn-author")
         self.assertEqual(rep["errors"], [])
-        self.assertEqual(rep["warnings"], [])
+        self.assertEqual(rep["warnings"], [FAILURE_MODES_UNNAMED])
+
+    def test_every_skill_has_a_failure_mode_naming_its_issue(self) -> None:
+        # Story 4.8 acceptance: the validator passes and each skill's
+        # failure-modes.md names its GitHub issue.
+        code, out = run_validate(REPO_ROOT)
+        self.assertEqual(code, 0, out)
+        issues = {"rpcn-author": "2293", "rpcn-test": "2293", "rpcn-design": "4663"}
+        for skill, issue in issues.items():
+            text = (REPO_ROOT / "skills" / skill / "references" / "failure-modes.md").read_text()
+            self.assertIn(f"https://github.com/redpanda-data/connect/issues/{issue}", text, skill)
+
+
+FAILURE_MODES_UNNAMED = {
+    "rule": "file-refs", "message": "references/failure-modes.md is never named in SKILL.md",
+}
 
 
 if __name__ == "__main__":

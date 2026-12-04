@@ -122,6 +122,8 @@ that message the way the intent says (for example `this.total.number()` for
 a total that can arrive as a string). Never fix it by changing the input
 messages.
 
+A value that comes out `null` after a `branch`: check `failure-modes.md`.
+
 Check it, writing the fixed file under the same name into the temp folder:
 
 - **A fixed pipeline:** run the `run` command on that copy with the same

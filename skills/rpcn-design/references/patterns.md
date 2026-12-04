@@ -148,7 +148,8 @@ deduplicates on `id`), say that, and add no `dedupe`.
   description Step 4 printed for that field as the reason. Say no more
   about order than that description: don't claim the field guarantees
   it. When `fields` lists no `max_in_flight`, write the order as intent
-  only.
+  only. When unordered processing on a `redpanda` input is weighed, see
+  `failure-modes.md` for its lag metric.
 - **Components:** no new row. The output's role may say "one at a time".
 - **Basis:** fields: `max_in_flight`. The recommendation's basis is the
   description Step 4 printed for that field on that output.

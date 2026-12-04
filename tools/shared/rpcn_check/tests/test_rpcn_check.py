@@ -3302,6 +3302,29 @@ class RealBinaryCommandsTest(unittest.TestCase):
             self.assertEqual(code, 2, out)
             self.assertIn("timed out", out["errors"][0]["message"])
 
+    def test_failure_mode_result_map_at_reads_the_message_before_the_branch(self) -> None:
+        """connect#2293 (failure-modes.md in rpcn-author and rpcn-test): in a
+        `branch`'s `result_map`, `@status` reads the message as it was before
+        the branch, so a key the branch set comes back null, while
+        `metadata("status")` reads the branch's result."""
+        config = (
+            "logger:\n  level: none\n"
+            "input:\n  generate:\n    count: 1\n    interval: \"\"\n    mapping: 'root = {}'\n"
+            "pipeline:\n  processors:\n"
+            "    - branch:\n"
+            "        processors:\n          - mutation: 'meta status = \"404\"'\n"
+            "        result_map: |\n"
+            "          meta via_at = @status\n"
+            "          meta via_fn = metadata(\"status\")\n"
+            "    - mapping: |\n        root.via_at = @via_at\n        root.via_fn = @via_fn\n"
+            "output:\n  stdout: {}\n"
+        )
+        (self.tmp / "result_map.yaml").write_text(config)
+        for b in self.each():
+            code, out = self.check(b, "run", "result_map.yaml", cwd=self.tmp, timeout=60)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(out["data"]["outputs"], ['{"via_at":null,"via_fn":"404"}'])
+
     def test_test(self) -> None:
         for b in self.each():
             code, out = self.check(b, "test", "stdin_pipeline_benthos_test.yaml")
