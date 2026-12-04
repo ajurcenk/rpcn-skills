@@ -1,0 +1,274 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOjE="
+        },
+        "nodes": [
+          {
+            "number": 101,
+            "url": "https://github.com/redpanda-data/connect/issues/101",
+            "title": "kafka_franz input stops consuming after a rebalance",
+            "body": "<!-- Thanks for reporting! Fill in the template. -->\n### Describe the bug\n\nAfter a consumer group rebalance the kafka_franz input stops consuming from the partitions it was reassigned, and the pipeline sits idle with no error in the logs until it is restarted by hand. This happens every time a second replica joins the group, and the lag on the topic keeps growing while the process reports itself healthy to the readiness probe, which hides the failure from alerts.\n\n```yaml\ninput:\n  kafka_franz:\n    seed_brokers: [ localhost:9092 ]\n```\n\n### Version\n\n4.104.0",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-25T10:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "inputs"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 5001,
+                    "title": "kafka_franz: resume fetching after a rebalance",
+                    "url": "https://github.com/redpanda-data/connect/pull/5001",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "a105a105"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/connect"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 102,
+            "url": "https://github.com/redpanda-data/connect/issues/102",
+            "title": "Memory grows without bound with the http_server input",
+            "body": "**Describe the bug**\n\nRSS climbs by about 1 GiB an hour under steady load.",
+            "stateReason": "NOT_PLANNED",
+            "closedAt": "2026-09-10T09:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "authorAssociation": "NONE",
+                  "body": "Same here."
+                },
+                {
+                  "authorAssociation": "MEMBER",
+                  "body": "This is expected when the output is slower than the input: put a `memory` buffer in front.\n\nMore details in the docs."
+                },
+                {
+                  "authorAssociation": "NONE",
+                  "body": "Thanks!"
+                }
+              ]
+            }
+          },
+          {
+            "number": 103,
+            "url": "https://github.com/redpanda-data/connect/issues/103",
+            "title": "rpk connect lint reports a false error for env var interpolation",
+            "body": "```\nlint error\n```\n\nA `${FOO:bar}` default in a field makes lint fail with an unknown field error.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-10-20T12:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 104,
+            "url": "https://github.com/redpanda-data/connect/issues/104",
+            "title": "parse_json panics on empty input in Bloblang",
+            "body": "Calling `parse_json()` on an empty string crashes the processor.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-11-01T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 301,
+                    "title": "bloblang: return an error from parse_json on empty input",
+                    "url": "https://github.com/redpanda-data/benthos/pull/301",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "b104b104"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/benthos"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 105,
+            "url": "https://github.com/redpanda-data/connect/issues/105",
+            "title": "Message ordering is lost when the output retries",
+            "body": "With max_in_flight 1 the retried message lands after newer ones.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-10-05T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "Commit",
+                    "oid": "c105c105"
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "authorAssociation": "CONTRIBUTOR",
+                  "body": "I can reproduce this."
+                }
+              ]
+            }
+          },
+          {
+            "number": 106,
+            "url": "https://github.com/redpanda-data/connect/issues/106",
+            "title": "aws_s3 input fails on an empty bucket",
+            "body": "It errors instead of waiting.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-03-15T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 107,
+            "url": "https://github.com/redpanda-data/connect/issues/107",
+            "title": "sql_insert writes NULLs as empty strings",
+            "body": "Columns get '' instead of NULL.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-01-05T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 4800,
+                    "title": "sql: keep NULLs as NULL",
+                    "url": "https://github.com/redpanda-data/connect/pull/4800",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "a090a090"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/connect"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 108,
+            "url": "https://github.com/redpanda-data/connect/issues/108",
+            "title": "Same as the kafka rebalance bug",
+            "body": "Dup.",
+            "stateReason": "DUPLICATE",
+            "closedAt": "2026-08-26T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -75,3 +75,6 @@ jobs:
 
       - name: release tests (a temporary checkout with a bare origin, a fake gh)
         run: uv run tools/tests/test_release.py
+
+      - name: mine_failure_modes tests (recorded gh replies)
+        run: uv run tools/tests/test_mine_failure_modes.py

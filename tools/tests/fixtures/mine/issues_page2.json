@@ -1,0 +1,275 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "Y3Vyc29yOjI="
+        },
+        "nodes": [
+          {
+            "number": 109,
+            "url": "https://github.com/redpanda-data/connect/issues/109",
+            "title": "Kafka rebalance again",
+            "body": "Dup by label.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-27T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "duplicate"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 110,
+            "url": "https://github.com/redpanda-data/connect/issues/110",
+            "title": "Not a bug",
+            "body": "Works as intended.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-28T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "invalid"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 111,
+            "url": "https://github.com/redpanda-data/connect/issues/111",
+            "title": "Will not fix",
+            "body": "Out of scope.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-29T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "wontfix"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 112,
+            "url": "https://github.com/redpanda-data/connect/issues/112",
+            "title": "kafka_franz idles after partitions move",
+            "body": "Looks like the rebalance bug.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-25T10:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 5001,
+                    "title": "kafka_franz: resume fetching after a rebalance",
+                    "url": "https://github.com/redpanda-data/connect/pull/5001",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "a105a105"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/connect"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 113,
+            "url": "https://github.com/redpanda-data/connect/issues/113",
+            "title": "Already curated bug",
+            "body": "Listed in a failure-modes.md already.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-10-10T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 114,
+            "url": "https://github.com/redpanda-data/connect/issues/114",
+            "title": "Crash on shutdown",
+            "body": "It crashes.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-11-15T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 115,
+            "url": "https://github.com/redpanda-data/connect/issues/115",
+            "title": "rate limits are ignored by http_client",
+            "body": "The rate_limit resource is never consulted.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-11-18T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "outputs"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 5100,
+                    "title": "http_client: honour rate_limit",
+                    "url": "https://github.com/redpanda-data/connect/pull/5100",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "a120a120"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/connect"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 116,
+            "url": "https://github.com/redpanda-data/connect/issues/116",
+            "title": "unit test runner ignores input_batch",
+            "body": "Only the first message of input_batch is sent.",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-11-25T08:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 101,
+            "url": "https://github.com/redpanda-data/connect/issues/101",
+            "title": "kafka_franz input stops consuming after a rebalance",
+            "body": "repeat",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-08-25T10:00:00Z",
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": null
+                }
+              ]
+            },
+            "comments": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}
