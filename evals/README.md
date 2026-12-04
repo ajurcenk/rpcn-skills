@@ -305,12 +305,12 @@ The tool never pushes. Push `main` and the tag yourself:
 
 ### Failure-mode candidates
 
-`uv run tools/mine_failure_modes.py` reads `redpanda-data/connect`'s closed
-`bug` issues through `gh` (signed in) and writes
+`uv run tools/mine_failure_modes.py` reads `redpanda-data/connect`'s `bug`
+issues, closed and open, through `gh` (signed in) and writes
 `.cache/failure-mode-candidates.md` (gitignored; `--out` for another path).
-Each candidate gives a Symptom, a Fix, its Source issue, Fixed in (or a hint
-of the first release after the close) and the skill it fits, with the rule
-that matched. Duplicates, issues already in a `failure-modes.md` and fixes
+Each candidate gives a Symptom, a Fix, its Source issue, Fixed in (`open`
+for an open issue, or a hint of the first release after the close) and the
+skill it fits, with the rule that matched. Duplicates, issues already in a `failure-modes.md` and fixes
 older than the floor are left out (`--all` keeps the old ones). Tick
 `- [x] pick` on the ones to keep, then write them as story 4.8's
 `references/failure-modes.md` entries, confirming Fixed in and filling Cause

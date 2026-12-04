@@ -89,7 +89,8 @@ class Base(unittest.TestCase):
         (self.root / "tools/rpcn_versions.txt").write_text("4.100.0\n4.120.0\n")
         fm = self.root / "skills/rpcn-test/references/failure-modes.md"
         fm.parent.mkdir(parents=True)
-        fm.write_text(f"# Failure modes\n\n## Something\n\n- Source: `{CURATED}#issuecomment-99`\n")
+        fm.write_text(f"# Failure modes\n\n## Something\n\n- Source: `{CURATED}#issuecomment-99`\n"
+                      f"- Source: {C}/issues/122\n")
         self.out = self.root / ".cache/failure-mode-candidates.md"
 
     def tearDown(self) -> None:
@@ -177,11 +178,11 @@ class MatrixRows(Base):
 
     def test_duplicates(self) -> None:
         result, _, _, secs = self.mine()
-        for n in (108, 109, 110, 111, 112, 113):
+        for n in (108, 109, 110, 111, 112, 113, 122, 123):
             self.assertNotIn(n, secs)
         self.assertEqual(result["counts"]["dropped"], {
-            "repeated": 1, "duplicate": 2, "invalid": 1, "wontfix": 1,
-            "already-curated": 1, "shared-pr": 1, "before-floor": 2,
+            "repeated": 1, "duplicate": 3, "invalid": 1, "wontfix": 1,
+            "already-curated": 2, "shared-pr": 1, "before-floor": 2,
         })
         self.assertEqual(field_of(secs[101], "Also"), f"{C}/issues/112")
         self.assertEqual(secs[101].count("- Also:"), 1)
@@ -197,16 +198,46 @@ class MatrixRows(Base):
             104: ("rpcn-author", 'rpcn-author: "bloblang" in title'),
             101: ("rpcn-author", 'rpcn-author: label "inputs"'),
             114: ("rpcn-author", "rpcn-author: no rule matched (default)"),
+            120: ("rpcn-design", 'rpcn-design: "delivery" in body'),
+            121: ("rpcn-test", 'rpcn-test: "dry run" in title'),
+            124: ("rpcn-author", 'rpcn-author: label "outputs"'),
         }
         for n, (skill, rule) in want.items():
             self.assertEqual(field_of(secs[n], "Skill"), f"{skill} (rule: {rule})", n)
         self.assertEqual(set(secs), set(want))
-        self.assertEqual(result["counts"]["skills"], {"rpcn-author": 3, "rpcn-design": 3, "rpcn-test": 2})
-        self.assertEqual(result["counts"]["candidates"], 8)
-        # sorted by skill, then newest closed first
+        self.assertEqual(result["counts"]["skills"], {"rpcn-author": 4, "rpcn-design": 4, "rpcn-test": 3})
+        self.assertEqual(result["counts"]["candidates"], 11)
+        # sorted by skill, then newest closed first; open issues last
         order = [int(n) for n in re.findall(r"^### #(\d+)$", text, re.M)]
-        self.assertEqual(order, [114, 104, 101, 115, 105, 102, 116, 103])
+        self.assertEqual(order, [114, 104, 101, 124, 115, 105, 102, 120, 116, 103, 121])
         self.assertEqual(field_of(secs[115], "Fixed in"), "4.120.0")  # `identical` counts as in the tag
+
+    def test_open_issues(self) -> None:
+        result, code, _, secs = self.mine()
+        self.assertEqual(code, 0)
+        for n in (120, 121, 124):
+            self.assertEqual(field_of(secs[n], "Fixed in"), "open", n)
+            self.assertIsNone(field_of(secs[n], "Hint"), n)
+            self.assertEqual(field_of(secs[n], "Closed"), "open", n)
+        # the last maintainer comment's first paragraph, else none found
+        self.assertEqual(field_of(secs[120], "Fix"),
+                         "maintainer comment: Confirmed: the context is cancelled before the ack runs.")
+        self.assertEqual(field_of(secs[121], "Fix"), "none found")
+        # a reopened issue's old closing PR is neither its Fix nor a shared-PR group
+        self.assertEqual(field_of(secs[124], "Fix"),
+                         "maintainer comment: Reopening: the earlier fix did not cover retries.")
+        self.assertEqual(secs[101].count("- Also:"), 1)
+        self.assertNotIn("issues/124", secs[101])
+        # never dropped as before-floor, even with a floor above every release
+        (self.root / "tools/rpcn_versions.txt").write_text("9.0.0\n9.1.0\n")
+        _, _, _, secs = self.mine()
+        self.assertEqual({n for n in secs if field_of(secs[n], "Fixed in") == "open"} & {120, 121, 124},
+                         {120, 121, 124})
+        self.assertNotIn(101, secs)
+
+    def test_query_reads_open_and_closed(self) -> None:
+        self.assertIn("states: [OPEN, CLOSED]", mfm.QUERY)
+        self.assertRegex(mfm.QUERY, r"\bstate\b")
 
     def test_skill_table_order_and_words(self) -> None:
         self.assertEqual(mfm.skill_fit("memory leak in lint", "", ["bug"])[0], "rpcn-test")

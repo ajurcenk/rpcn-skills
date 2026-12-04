@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""Propose failure-mode candidates from redpanda-data/connect's closed bug issues (R7, AD-11).
+"""Propose failure-mode candidates from redpanda-data/connect's bug issues, closed and open (R7, AD-11).
 
 A tool proposes, the user picks (decision 2026-11-28). This script lists the
 candidates; story 4.8 turns the picked ones into `references/failure-modes.md`
@@ -11,8 +11,9 @@ on, labels or changes an issue.
 
 Steps:
 
-  1. One paginated `gh api graphql` query reads every closed issue labelled
-     `bug`: number, URL, title, body, stateReason, labels, closedAt, the last
+  1. One paginated `gh api graphql` query reads every issue labelled `bug`,
+     closed or open (open ones: decision 2026-12-04): number, URL, title,
+     body, state, stateReason, labels, closedAt, the last
      ClosedEvent's closer (a pull request or a commit) and the last 5 comments
      with their authorAssociation. `gh release list` gives the release tags.
   2. Drops, each counted by reason: a number seen twice (`repeated`), closed as
@@ -20,26 +21,27 @@ Steps:
      `wontfix`, a URL already in any `skills/*/references/failure-modes.md`
      (`already-curated`), a second issue with the same closing pull request
      (`shared-pr`; the lowest number is kept and lists the others under
-     "Also"), and a fix or hint older than the floor (`before-floor`, the first
+     "Also"; an open issue never has a closing pull request, even a reopened
+     one with an old ClosedEvent), and a fix or hint older than the floor (`before-floor`, the first
      line of tools/rpcn_versions.txt; `--all` keeps these).
   3. Fields:
        Symptom   the title, plus the body's first prose paragraph (outside
                  fenced code, HTML comments and headings), cut to 300 chars.
-       Fix       the closing pull request's title and URL; else the last
-                 OWNER/MEMBER/COLLABORATOR comment's first paragraph; else
-                 `none found`.
+       Fix       the closing pull request's title and URL (never for an open
+                 issue); else the last OWNER/MEMBER/COLLABORATOR comment's
+                 first paragraph; else `none found`.
        Fixed in  for a merged connect pull request, the oldest vX.Y.0 tag
                  holding its merge commit (a binary search with
                  `gh api repos/redpanda-data/connect/compare/<tag>...<sha>`,
                  `identical`/`behind` = in the tag, cached per sha); `open` for
-                 NOT_PLANNED; else `unknown` with a hint: the oldest release
-                 published after closedAt. The user confirms it in story 4.8.
+                 an open issue or NOT_PLANNED; else `unknown` with a hint:
+                 the oldest release published after closedAt. The user confirms it in story 4.8.
        Skill     a fixed keyword table over title, body and labels: rpcn-test,
                  then rpcn-design, else rpcn-author. The rule that matched is
                  named.
   4. Writes the Markdown candidates file (`--out`, default
      .cache/failure-mode-candidates.md, gitignored), sorted by skill, then
-     newest closed first, and prints a JSON summary.
+     newest closed first (open issues last), and prints a JSON summary.
 
 Every `gh` call goes through a Runner seam, so tests replay recorded replies.
 
@@ -86,11 +88,11 @@ SKILL_TABLE: tuple[tuple[str, tuple[str, ...]], ...] = (
 QUERY = """
 query($endCursor: String) {
   repository(owner: "redpanda-data", name: "connect") {
-    issues(states: CLOSED, labels: ["bug"], first: 50, after: $endCursor,
+    issues(states: [OPEN, CLOSED], labels: ["bug"], first: 50, after: $endCursor,
            orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        number url title body stateReason closedAt
+        number url title body state stateReason closedAt
         labels(first: 30) { nodes { name } }
         timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
           nodes {
@@ -185,7 +187,7 @@ def _json_stream(text: str, what: str) -> list[object]:
 
 
 def fetch_issues(runner: Runner) -> list[dict]:
-    pages = _json_stream(_gh(runner, GRAPHQL_ARGS, "gh api graphql (closed bug issues)"), "gh api graphql")
+    pages = _json_stream(_gh(runner, GRAPHQL_ARGS, "gh api graphql (bug issues)"), "gh api graphql")
     issues: list[dict] = []
     for page in pages:
         try:
@@ -315,6 +317,11 @@ def _pr(closer: dict | None) -> dict | None:
     return closer if closer and closer.get("__typename") == "PullRequest" else None
 
 
+def _closing_pr(issue: dict) -> dict | None:
+    """The closing pull request; none for an open issue (a reopened one keeps its old ClosedEvent)."""
+    return None if issue.get("state") == "OPEN" else _pr(_closer(issue))
+
+
 def skill_fit(title: str, body: str, labels: list[str]) -> tuple[str, str]:
     """(skill, the rule that matched)."""
     parts = (("title", title), ("body", body), ("labels", " ".join(labels)))
@@ -345,7 +352,7 @@ def symptom(issue: dict) -> str:
 
 
 def fix(issue: dict) -> str:
-    pr = _pr(_closer(issue))
+    pr = _closing_pr(issue)
     if pr:
         return f"{' '.join(str(pr.get('title', '')).split())} ({pr.get('url', '')})"
     comments = (issue.get("comments") or {}).get("nodes") or []
@@ -444,7 +451,7 @@ def mine(root: Path, runner: Runner, keep_all: bool) -> tuple[list[Candidate], d
     by_pr: dict[str, Candidate] = {}
     candidates: list[Candidate] = []
     for issue in kept:
-        pr = _pr(_closer(issue))
+        pr = _closing_pr(issue)
         pr_url = str(pr.get("url", "")) if pr else ""
         if pr_url and pr_url in by_pr:
             by_pr[pr_url].also.append(str(issue.get("url", "")))
@@ -454,7 +461,7 @@ def mine(root: Path, runner: Runner, keep_all: bool) -> tuple[list[Candidate], d
         hint = None
         sha = ((pr or {}).get("mergeCommit") or {}).get("oid")
         repo = ((pr or {}).get("repository") or {}).get("nameWithOwner")
-        if issue.get("stateReason") == "NOT_PLANNED":
+        if issue.get("state") == "OPEN" or issue.get("stateReason") == "NOT_PLANNED":
             fixed_in = "open"
         elif pr and pr.get("merged") and repo == REPO and sha:
             fixed_in = finder.find(sha) or "unknown"
@@ -487,7 +494,7 @@ def render(cands: list[Candidate], floor: str, keep_all: bool) -> str:
     lines = [
         "# Failure-mode candidates",
         "",
-        f"Proposed by `tools/mine_failure_modes.py` from `{REPO}` closed `bug` issues.",
+        f"Proposed by `tools/mine_failure_modes.py` from `{REPO}` `bug` issues, closed and open.",
         f"Floor {floor}" + (" (`--all`: candidates fixed before the floor are kept)." if keep_all
                              else ": candidates fixed before it are left out."),
         "Tick `- [x] pick` on the ones to keep, confirm Fixed in, and fill Cause and",
@@ -512,7 +519,7 @@ def render(cands: list[Candidate], floor: str, keep_all: bool) -> str:
                 lines.append(f"- Hint: first release after the close date: {c.hint}" if c.hint
                              else "- Hint: no release after the close date yet")
             lines.append(f"- Skill: {c.skill} (rule: {c.rule})")
-            lines.append(f"- Closed: {c.closed_at}")
+            lines.append(f"- Closed: {c.closed_at or 'open'}")
             for url in c.also:
                 lines.append(f"- Also: {url}")
             lines.append("- Proof:")
@@ -567,7 +574,7 @@ class _Parser(argparse.ArgumentParser):
 
 def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
     parser = _Parser(prog="mine_failure_modes.py",
-                     description="Propose failure-mode candidates from closed connect bug issues (R7).")
+                     description="Propose failure-mode candidates from connect bug issues (R7).")
     parser.add_argument("--out", type=Path, default=None,
                         help=f"the candidates file (default: <root>/{DEFAULT_OUT_REL})")
     parser.add_argument("--all", action="store_true", dest="keep_all",

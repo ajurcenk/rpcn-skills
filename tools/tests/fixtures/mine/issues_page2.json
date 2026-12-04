@@ -267,6 +267,163 @@
             "comments": {
               "nodes": []
             }
+          },
+          {
+            "number": 120,
+            "url": "https://github.com/redpanda-data/connect/issues/120",
+            "title": "read_until fails to ACK the last message",
+            "body": "The last message before the condition is met is sometimes never acknowledged, so at-least-once delivery breaks.",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "authorAssociation": "NONE",
+                  "body": "Same here."
+                },
+                {
+                  "authorAssociation": "MEMBER",
+                  "body": "Confirmed: the context is cancelled before the ack runs.\n\nWe will look at it."
+                }
+              ]
+            }
+          },
+          {
+            "number": 121,
+            "url": "https://github.com/redpanda-data/connect/issues/121",
+            "title": "Dry run looks healthy while the output never connects",
+            "body": "A connection error is only logged at TRACE level, so a dry run at INFO shows nothing.",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "testing"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "authorAssociation": "CONTRIBUTOR",
+                  "body": "+1"
+                }
+              ]
+            }
+          },
+          {
+            "number": 122,
+            "url": "https://github.com/redpanda-data/connect/issues/122",
+            "title": "Open issue already curated",
+            "body": "Body text.",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "outputs"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 123,
+            "url": "https://github.com/redpanda-data/connect/issues/123",
+            "title": "Open duplicate",
+            "body": "Body text.",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "duplicate"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": []
+            },
+            "comments": {
+              "nodes": []
+            }
+          },
+          {
+            "number": 124,
+            "url": "https://github.com/redpanda-data/connect/issues/124",
+            "title": "Reopened: the http_client output drops headers",
+            "body": "Headers set by a processor are dropped on retry.",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "labels": {
+              "nodes": [
+                {
+                  "name": "bug"
+                },
+                {
+                  "name": "outputs"
+                }
+              ]
+            },
+            "timelineItems": {
+              "nodes": [
+                {
+                  "closer": {
+                    "__typename": "PullRequest",
+                    "number": 5001,
+                    "title": "http_client: keep headers",
+                    "url": "https://github.com/redpanda-data/connect/pull/5001",
+                    "merged": true,
+                    "mergeCommit": {
+                      "oid": "a105a105"
+                    },
+                    "repository": {
+                      "nameWithOwner": "redpanda-data/connect"
+                    }
+                  }
+                }
+              ]
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "authorAssociation": "OWNER",
+                  "body": "Reopening: the earlier fix did not cover retries."
+                }
+              ]
+            }
           }
         ]
       }
