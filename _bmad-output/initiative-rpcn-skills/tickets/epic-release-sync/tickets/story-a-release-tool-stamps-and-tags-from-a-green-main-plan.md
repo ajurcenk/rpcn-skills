@@ -3,7 +3,7 @@ title: 'A release tool stamps and tags from a green main'
 type: 'feature'
 ticket: '6'
 created: '2026-12-04'
-status: 'built'
+status: 'done'
 baseline_revision: '055213b907165eeaa3ba63b06ad211ef01fa5762'
 route: 'full'
 route_source: 'auto'
@@ -114,3 +114,5 @@ The tool never pushes (the maintainer pushes `main` and the tag). It stamps only
 - `RPCN_TEST_BINARIES=/home/aleksejjurcenko/projects/clients/personal/rpcn-skills/.cache/rpcn/4.100.0/redpanda-connect:/home/aleksejjurcenko/projects/clients/personal/rpcn-skills/.cache/rpcn/4.120.0/redpanda-connect uv run --with pytest pytest tools/shared/rpcn_check/tests tools/tests -q`: expected all pass.
 - `uv run tools/validate_skills.py`, `uv run tools/gen_refs.py --check`, `uv run tools/sync_shared.py --check`: expected exit 0.
 - No eval record: nothing under `skills/` changes.
+
+Pushed: `055213b..748742d` on 2026-12-04; CI run 47401207178 green (release tests step included).
