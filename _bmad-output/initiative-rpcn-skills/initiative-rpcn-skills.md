@@ -41,6 +41,7 @@ RPCN developers and the DevOps engineers who run their pipelines get configs tha
 - R19 (brief How the skills are built: What next): Each skill closes by naming the next skill for the developer's situation.
 - R21 (change request change-an-existing-pipeline, 2026-11-25): rpcn-author changes an existing pipeline on an explicit request, as a reviewable change. Interactive runs make one Edit per change and never a whole-file Write. Headless runs leave the pipeline untouched and write a proposal file with verified diffs, which Author's apply step can apply. It is met when an interactive change leaves unrelated lines byte-identical and lints clean, and a headless run leaves the pipeline unchanged and writes a proposal that applies.
 - R22 (change request describe-an-existing-pipeline, 2026-11-25): rpcn-design writes a `design@1` note describing what an existing pipeline does, from the pipeline and its resources and `.blobl` files, without editing them. It is met when a hand-written pipeline gets a ready note that lists its components in config order and states its error handling, delivery, ordering, idempotency and batching as the config does, with the pipeline byte-identical afterwards.
+- R23 (Decision 2026-12-05, user; architecture AD-16): A developer's question about RPCN components (whether two work together, which fits a need, what a field or default does) is answered by a skill from their installed binary, the curated shared facts and the RPCN source at their binary's version, never from model memory. Every claim is labelled by how it is known, and anything unsettled is stated as not known. It is met when, on eval questions with a known answer, the right skill triggers, the answer matches with its labels, and it recommends no component the facts or source show to be wrong (such as `ristretto` behind `dedupe`).
 
 ## Constraints
 
@@ -77,11 +78,13 @@ RPCN developers and the DevOps engineers who run their pipelines get configs tha
 - change request — `_bmad-output/initiative-rpcn-skills/change-requests-vscode-extension/describe-an-existing-pipeline.md` (R22)
 - brief — `_bmad-output/initiative-rpcn-skills/brief-rpcn-skills/brief-rpcn-skills.md`, sections The Solution (including Artifacts and hand-offs), Success Criteria, Scope
 - research — `_bmad-output/initiative-rpcn-skills/brief-rpcn-skills/addendum.md`: prior art summary table, landscape, companion product seams, BMAD-METHOD patterns
-- architecture — `_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md`: AD-1 to AD-14, conventions, structural seed, deferred list
+- architecture — `_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md`: AD-1 to AD-16 (AD-16 component questions, R23), conventions, structural seed, deferred list
 
 ## Notes
 
 - Decision (2026-11-25, user): the VS Code extension's two change requests (its AD-26 and epic 8) are in scope as epic 8 \"Existing pipelines\", covering R21 and R22. It is built right after epic 3 and before release sync, which also waits on it.
+- Decision (2026-12-05, user): component questions are in scope as R23, answered by a new non-lifecycle skill, `rpcn-explain` (architecture AD-16). It is an eighth skill beyond the brief's seven jobs; the brief is not changed.
+- Decision (2026-12-05, user): component questions are epic 9, "Component questions" (R23), built right after epic 4 and before Deploy and Scale. Placing it last was declined. It is written thin and sliced when epic 4 closes.
 - Open question: What capacity model backs Scale, and is there internal benchmark data? R5 waits on this. Deferred until after version 1 and settled when the Scale epic is refined (Decision 2026-10-22).
 - Open question: Should teams get one org-facts file (registry, secret store, naming rules) that every skill reads?
 - Decision (2026-10-22): Failure-mode cases come from `redpanda-data/connect` GitHub issues first. Aleksej curates them and adds more sources and cases later (R10).

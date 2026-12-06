@@ -30,6 +30,7 @@ Developers can trust that the skills match the current RPCN release and know rea
 - R5 (parent R11; AD-14): a weekly CI job detects a new RPCN release. It regenerates the index, rolls the newest pin in `tools/rpcn_versions.txt`, and opens a pull request it never merges. It is met by a dry run against a faked newer release that shows the branch's regenerated index and rolled pin.
 - R6 (parent R18; AD-12): a release tool, run from a green `main`, makes a stamp commit (every SKILL.md's `plugin-version` and `rpcn-refs-version`) and tags it `v<version>`. `retired.toml` stays the list of names never reused. It is met by a run on a test checkout: the validator passes and the tag is on the stamp commit.
 - R7 (parent R10; AD-11, AD-15): each skill has `references/failure-modes.md` with at least one entry. An entry has a Symptom, a Cause, a Fix, a Source (a `redpanda-data/connect` GitHub issue URL) and Fixed in (an RPCN version, or "open"). A tool proposes candidates from the repository's closed bug issues, and the user picks. Each entry's behaviour claim has a `SOURCES.md` row proved on 4.100.0 and the newest pin. It is met when the validator checks the entry shape and every version 1 skill has an entry.
+- R8 (parent R10, R11; AD-2, AD-11, AD-15, 2026-12-05): behaviour facts that more than one skill uses live once in `tools/shared/facts/` in the AD-11 facts-only shape, and every failure-mode source in `tools/shared/failure-modes/`. A source-reading Proof names only components on `tools/shared/facts/outside-services.md`; any other fact is proved by a binary test on both pins. It is met when the validator fails a facts file out of shape or outside `facts/`, and a source-reading Proof for a component not on the list, and every `SOURCES.md` row passes.
 
 ## Constraints
 
@@ -55,7 +56,7 @@ Developers can trust that the skills match the current RPCN release and know rea
 
 - parent — `_bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md`, section Requirements
 - research — `_bmad-output/initiative-rpcn-skills/brief-rpcn-skills/addendum.md`
-- architecture — `_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md`: AD-5, AD-11, AD-12, AD-14
+- architecture — `_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/architecture-rpcn-skills.md`: AD-2, AD-5, AD-11, AD-12, AD-14, AD-15, AD-16
 
 ## Notes
 
@@ -65,3 +66,4 @@ Developers can trust that the skills match the current RPCN release and know rea
 - Decision (2026-11-28, user): the deprecated scan matches only code spans, fenced code and YAML keys. An allowlist was declined.
 - Decision (2026-11-28, user): nine stories, with story 1 (`gen_refs` and `REFS_VERSION`) as the tracer and the weekly job next as the least certain. Records are grouped: story 1 alone, stories 4 and 5 together, stories 8 and 9 together. Stories 2, 3, 6 and 7 change only `tools/` and CI, so they need no record of their own.
 - AD-11's deprecated-component scan must not flag the plain phrase "Kafka Connect" in two trigger negatives, or must exempt them: `evals/rpcn-test__miss_kafka_connect/prompt.md` (deferred from story 1.7) and `evals/rpcn-author__miss_kafka_connect/prompt.md` (deferred from story 2.4). Both are in `_bmad-output/initiative-rpcn-skills/deferred-work.md`; the second was handed here by epic 2's refactor sweep (2026-11-20).
+- Decision (2026-12-05, user): a new story 10, "Shared facts follow the AD-11 shape", brings the 2026-12-05 cache work in line with AD-11 and AD-15 (R8). It goes after story 8, and the sweep (story 9) also waits on it. Folding it into the sweep was declined: the sweep stays cleanup-only. Stories 8, 10 and 9 share one eval record.

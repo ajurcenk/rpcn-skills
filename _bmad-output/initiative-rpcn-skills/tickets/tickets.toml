@@ -40,6 +40,14 @@ covers = ["R10", "R11", "R18"]
 after = [{ epic = 1, needs = "plugin layout and CI" }, { epic = 2, needs = "skills with references to regenerate" }, { epic = 3, needs = "the Design skill, so release sync covers every version 1 skill" }, { epic = 8, needs = "change and describe modes, so release sync covers them" }]
 
 [[epic]]
+id = 9
+slug = "epic-component-questions"
+title = "Component questions"
+description = "A developer who asks about RPCN components (whether two work together, which fits a need, what a field does) gets an answer from rpcn-explain, checked against their binary, the curated facts and the source at their version, with every claim labelled by how it is known."
+covers = ["R23"]
+after = [{ epic = 4, needs = "the facts-only shape, the outside-services list, gen_refs and the pin-roll job that the source index extends" }]
+
+[[epic]]
 id = 5
 slug = "epic-deploy-and-scale"
 title = "Deploy and Scale skills"

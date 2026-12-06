@@ -90,12 +90,23 @@ hitl = true
 risk = "medium"
 
 [[entry]]
+id = 10
+type = "story"
+title = "Shared facts follow the AD-11 shape, and only outside-service facts are read from source"
+description = "Brings the 2026-12-05 cache work in line with AD-11 and AD-15. tools/shared/caches/caches.md moves to tools/shared/facts/ in the facts-only shape (### id with Claim, Applies to, Proof, Sources); its per-skill directions move into rpcn-design's patterns.md, describe.md and note-writing.md and rpcn-author's pipeline-files.md, citing fact ids. tools/shared/facts/outside-services.md lists the components that need a broker, database or cloud store (the redpanda cache, redis, memcached, couchbase, nats_kv, aws_dynamodb, mongodb, sql, aws_s3, gcp_cloud_storage and similar). Binary-backed tests on both pins prove dedupe with lru, ttlru, file, noop, ristretto and multilevel. rpcn-design's hand-written failure-modes.md (#4663) moves to tools/shared/failure-modes/. The validator gets two rules: the facts shape, and source-reading proofs only for outside-service components. SOURCES.md rows follow.\n\nThe record is shared with stories 8 and 9."
+verify = "Validator tests cover both rules (a facts file out of shape or outside facts/, a source-reading Proof for an in-memory cache); the new dedupe cache tests pass on both pins; sync_shared --check is clean; every SOURCES.md row passes; the shared eval record passes."
+covers = ["R7", "R8"]
+after = [8]
+hitl = false
+risk = "medium"
+
+[[entry]]
 id = 9
 type = "story"
 title = "Refactor sweep"
-description = "Cleanup only, scoped at its start from the plans and review findings this epic deferred. Its record is shared with story 8 and closes the epic."
+description = "Cleanup only, scoped at its start from the plans and review findings this epic deferred. Its record is shared with stories 8 and 10, and it closes the epic."
 verify = "All epic checks still pass after the cleanup."
 covers = []
-after = [1, 2, 3, 4, 5, 6, 7, 8]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 10]
 hitl = false
 risk = "low"

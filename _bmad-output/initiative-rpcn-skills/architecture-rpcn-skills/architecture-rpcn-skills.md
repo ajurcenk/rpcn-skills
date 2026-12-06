@@ -4,10 +4,10 @@ type: architecture-spine
 purpose: build-substrate
 altitude: initiative
 paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary adapter'
-scope: 'The RPCN Skills plugin repo: seven lifecycle skills, their shared files, hand-off files, evals, CI and release'
+scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-11-10'
+updated: '2026-12-05'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -64,6 +64,7 @@ flowchart LR
     - `rpcn_check/`, the check script
     - `formats/<artifact>-format.md`, the hand-off formats with their readiness lists
     - `generated/`, the generated references
+    - `facts/<topic>.md`, curated behaviour facts that more than one skill uses (such as `caches.md`), each with a `SOURCES.md` row (AD-15)
   - **Sync:** `tools/sync_shared.py` copies them byte-for-byte into each skill, as listed in that skill's `skills/rpcn-<job>/shared.txt`. CI fails if any copy differs from its source.
   - **Edits:** a skill never edits a copied file; changes go to the source.
   - **Binary calls:** no code, including `tools/gen_refs.py`, runs `rpk connect` except through `rpcn_check`. [ADOPTED]
@@ -83,7 +84,7 @@ flowchart LR
 - **Binds:** R2, R3, R5, R8, every skill
 - **Prevents:** skills parsing `rpk connect` output in different ways, or calling it with different flags
 - **Rule:**
-  - **Subcommands:** `binary | lint | blobl | list | fields | run | test | hash`.
+  - **Subcommands:** `binary | lint | blobl | list | fields | run | test | hash | source`.
   - **Envelope:** each prints one JSON object:
     `{"schema": 1, "ok": bool, "command": str, "binary": {"path": str, "version": str}, "errors": [{"file": str, "line": int|null, "column": int|null, "message": str}], "data": object}`.
     The `data` shape for each subcommand is fixed in `tools/shared/rpcn_check/SCHEMA.md`, versioned by `schema`.
@@ -93,6 +94,13 @@ flowchart LR
   - **`fields <kind> <component>`** returns the component's fields from the installed binary's `list --format json-full`, which also carries defaults and descriptions (decision 2026-10-30). Author and Design use this, not the generated references, to check fields.
   - **`run`** is a bounded dry run with `--timeout` (default 10 s) and a file as input.
   - **`hash <files…>`** returns the sha256 of each file.
+  - **`source`** (AD-16) fetches RPCN source for `rpcn-explain`:
+    - `source <category> <component>` returns the component's file from the generated source index. `source --path <repo> <path>` returns another file in the same repo, at the same tag.
+    - **Tags:** connect `v<version>` from the binary's version, only when it matches `^\d+\.\d+\.\d+$`; benthos from connect's `go.mod` at that tag. Never another tag or branch.
+    - **Fetch:** `raw.githubusercontent.com` only, standard library, a per-request timeout and a 512 KiB cap, `GITHUB_TOKEN` sent when set and never required, no on-disk cache.
+    - **Data:** `{"repo", "tag", "benthos_version", "path", "url", "licence", "text"}`, with `licence` read from the file's header (Apache-2.0, RCL or MIT).
+    - **Exit 2**, each with its own `errors` message: no network or a TLS failure, rate limited, not a release version, tag not found, component not indexed, file not found, and a file that doesn't register the component.
+    - **Tests:** CI tests run offline against a fixture tree through a test-only base-URL variable.
   - **Exit codes:** `0` when `ok`, `1` when a check failed, `2` for a usage or environment error (binary missing, below 4.100.0, bad arguments).
   - **Lint output:** lint has no JSON mode, verified on both pins, so `rpcn_check` parses its text output into `errors`.
   - **Arguments** are fixed:
@@ -217,7 +225,7 @@ flowchart LR
 - **Binds:** all skills, plugin, evals
 - **Prevents:** collisions with `redpanda-data/connect` (`/rpcn:*`) and `redpanda-data/skills` (`/redpanda:*`), and case folders that can't be parsed
 - **Rule:**
-  - **Names:** skills are `rpcn-<job>` (design, author, test, tune, scale, deploy, migrate), and the plugin is `rpcn-skills`.
+  - **Names:** skills are `rpcn-<job>`: the lifecycle jobs design, author, test, tune, scale, deploy and migrate, plus `explain` (AD-16), which is not a lifecycle step. The plugin is `rpcn-skills`.
   - **Clash list:** `tools/clash-list.txt` lists every skill and command name in the two existing sets. The validator fails on a name in it or in `retired.toml`.
   - **Eval case folders:** `evals/<skill>__<case>/`, with a double underscore between skill and case.
 
@@ -226,9 +234,10 @@ flowchart LR
 - **Binds:** R10, R11, R18, all skills
 - **Prevents:** hand edits to generated content, and deprecated components lingering in skill text
 - **Rule:**
-  - **Generated:** `tools/gen_refs.py` writes `tools/shared/generated/` from `rpcn_check.py list` output for the newest pin, and AD-2 copies it. Nobody edits these files by hand.
+  - **Generated:** `tools/gen_refs.py` writes `tools/shared/generated/` from `rpcn_check.py list` output for the newest pin, and AD-2 copies it. It also writes `generated/source-index.json` (AD-16): for each AD-5 pin, every component under its `list` name and category, mapped to its repo (`connect` or `benthos`) and the file that registers it. Connect wins when both repos register a name, build-tagged variants (such as `_wasm`) are skipped, and config templates are indexed by their template file. Bloblang functions and methods are not indexed (Deferred). The pin-roll job (AD-14) fails when a `list` component has no entry or an entry's path is missing at the new tag. Nobody edits these files by hand.
   - **Hand-written:** each skill's own `references/*.md`.
-  - **Failure modes:** `references/failure-modes.md`. The skill epic creates it. Its entries are added by the curated process from epic 4, one per case:
+  - **Facts files:** `tools/shared/facts/<topic>.md` hold behaviour facts only, each under `### <id>` with the bullets Claim, Applies to (the AD-5 pin range it was proved on), Proof (`binary test`, or `source reading:` and its repo and path pairs) and Sources. Directions for a skill live in that skill's own references and cite the fact's id. The validator fails a facts file outside `tools/shared/facts/`, one that names a skill, or an entry missing a bullet.
+  - **Failure modes:** `references/failure-modes.md`, copied from `tools/shared/failure-modes/` (AD-2) to each skill that needs it and to `rpcn-explain`. No skill keeps a hand-written failure-modes file. The skill epic creates it. Its entries are added by the curated process from epic 4, one per case:
     - Symptom
     - Cause
     - Fix
@@ -315,7 +324,7 @@ flowchart LR
 - **Binds:** R8, R10, R11, R20, every skill, and every story that writes references
 - **Prevents:** two skills shipping the same fact from different sources with different answers, and a skill trusting a checkout or a doc page over the user's binary
 - **Rule:**
-  - **At runtime**, a skill takes every fact the binary can report (components, fields, defaults, required and deprecated status, lint and Bloblang results) from `rpcn_check` (AD-4), or from the AD-11 generated references. Its own `references/` hold only what the binary can't report, and never restate a field, default or deprecation. Skills never fetch RPCN source code, docs, or doc tools such as the Redpanda Docs MCP while they run.
+  - **At runtime**, a skill takes every fact the binary can report (components, fields, defaults, required and deprecated status, lint and Bloblang results) from `rpcn_check` (AD-4), or from the AD-11 generated references. Its own `references/` hold only what the binary can't report, and never restate a field, default or deprecation. Skills never fetch RPCN source code, docs, or doc tools such as the Redpanda Docs MCP while they run. The one exception is `rpcn-explain`, under AD-16: source files at the user's tag through `rpcn_check source` only, and the Redpanda Docs MCP when the client has it.
   - **Classify a fact by what it claims, not by which skill uses it.** Any statement of what RPCN does is a behaviour fact, even inside Design, Deploy or Tune guidance. The docs supply only recommendations, and each recommendation names the behaviour fact it rests on. A behaviour fact that more than one skill uses lives once in `tools/shared/` and is copied (AD-2).
   - **Each kind of fact has one source**, distilled at authoring time:
 
@@ -334,9 +343,30 @@ flowchart LR
     - behaviour facts and lint strings: a test backed by the binary that runs in CI on every AD-5 version
     - examples: lint, plus `rpcn_check test` where cases exist, on both pins
     - recommendations: the behaviour fact they cite, plus an eval
+    - **source reading**, only for a behaviour fact about a component on the fixed list in `tools/shared/facts/outside-services.md` (components that need a broker, database or cloud store to run); the validator fails a source-reading Proof for any other component: the Proof starts `source reading:` and lists each repo and path, read at both AD-5 pins, and the skill text says the fact is read from source. The pin-roll job diffs those files at the new pin and flags a row whose files changed. A later binary test replaces it when one becomes practical.
 
-    The binary is the only arbiter of facts. Evals judge whether a skill applies its references, not whether the references are true. Epic 4's validator fails a `SOURCES.md` row with no Pin, Licence or Proof.
+    The binary is the arbiter of facts wherever it can show them. Evals judge whether a skill applies its references, not whether the references are true. Epic 4's validator fails a `SOURCES.md` row with no Pin, Licence or Proof.
   - **Release sync:** the AD-14 weekly pin-roll PR diffs `tools/shared/generated/` between the old and new pins. It lists the `SOURCES.md` rows whose pin is now older, and the behaviour tests re-run on the new pin in CI.
+
+### AD-16 — Component questions: precedence and sources
+
+- **Binds:** `rpcn-explain`, `rpcn_check source`, `tools/shared/facts/`, the siblings' "Not for" lines (AD-9), evals (AD-13)
+- **Prevents:** a component question ("can the `redpanda` cache back a `dedupe`?") answered from model memory, and two skills giving different answers to the same question
+- **Rule:**
+  - **The skill:** `rpcn-explain` answers questions about components and their fields: whether two components work together, which component fits a need, what a field or default does. It writes nothing in the user's project and is not a pipe in the artifact chain (AD-6). It may read a pipeline file the user names, read-only. Designing, writing, testing or changing a pipeline stays with its sibling, which it names in its reply.
+  - **Sources, in order:**
+    1. **The user's binary**, through `rpcn_check`: `list`, `fields`, `lint`, and a bounded `run` on a config it writes to a temporary folder outside the project, whose input is `generate` or a file and which uses no component on the outside-services list.
+    2. **Curated facts**, inside the version range their entry was proved on: the facts files and failure modes copied from `tools/shared/`, each with a `SOURCES.md` row.
+    3. **Source at the user's version**, through `rpcn_check source`: the component files the question names, then at most 5 more files by `--path` along the code path that settles it (as `dedupe` → the cache's `add`).
+    4. **The Redpanda Docs MCP**, only when the client has it: prose, examples, Cloud support and licence flags. Never required.
+
+    The model's own memory is never a source, in any skill: a sibling that can't settle a component's behaviour from its references or the binary records it as an open question that names `rpcn-explain`. `rpcn-explain`'s `shared.txt` lists every facts file and failure-modes source. A curated fact outside its range ranks below source at the user's tag. On a conflict, the higher source wins, and the answer says so.
+  - **Labels:** every claim says how it is known, as one of `binary <version>`, `curated fact <low>–<high>`, `source <repo> <tag>`, `docs <URL> <date>`, or `not known`. A question nothing settles gets `not known` and what would settle it, never a guess. A path the index or `--path` can't reach is `not known`.
+  - **Outside systems:** a run that touches the user's brokers, databases or cloud stores is offered with its exact config and never done unasked. Without network, the answer comes from the binary and the curated facts, and names what it could not check.
+  - **Headless (AD-8):** `artifacts` is empty, and each check the answer ran is in `checks`. Each `not known` claim is an `open_questions` entry. `blocked` only when `binary` fails or is below the floor.
+  - **Promotion:** an answer that rests on source or docs alone is a candidate fact. A maintainer story proves it (AD-15) and adds it to `tools/shared/facts/`. `rpcn-explain` never writes to the repo.
+  - **Licence:** licence is per file. Connect files carry an Apache-2.0 or Redpanda Community License header, and benthos is MIT. Source under the Redpanda Community License informs an answer in its own words and is never quoted beyond identifiers (AD-15).
+  - **Evals:** trigger cases for component questions, misses that keep design, author and test requests with their skills, and answer cases graded by an `[answer]` table in `expect.toml` (`must_match`, `must_not_match`, `labels_required`), such as "says `redpanda` lets every repeat through and doesn't recommend `ristretto`".
 
 ## Consistency Conventions
 
@@ -368,12 +398,12 @@ flowchart LR
 rpcn-skills/
   .claude-plugin/
     plugin.json
-  skills/rpcn-<job>/          # design author test tune scale deploy migrate
+  skills/rpcn-<job>/          # design author test tune scale deploy migrate, plus explain
     SKILL.md  shared.txt
     references/               # hand-written + synced formats + generated-<kind>.json
     scripts/rpcn_check.py     # synced copy
   tools/
-    shared/rpcn_check/  shared/formats/  shared/generated/
+    shared/rpcn_check/  shared/formats/  shared/generated/  shared/facts/
     sync_shared.py  gen_refs.py  validate_skills.py  eval_gate.py
     clash-list.txt
   evals/<skill>__<case>/
@@ -402,6 +432,7 @@ rpcn-skills/
 | R16 Hand-offs | user project | AD-6, AD-7 |
 | R17 Headless | every SKILL.md, `binary`, scenario runner | AD-8, AD-13 |
 | R18 Versioning | `plugin.json`, stamps, `retired.toml` | AD-10, AD-12 |
+| Component questions (no R yet) | `skills/rpcn-explain`, `rpcn_check source`, `tools/shared/facts/` | AD-4, AD-15, AD-16 |
 
 ## Deferred
 
@@ -418,4 +449,7 @@ rpcn-skills/
 - **Claude Code plugin marketplace install:** out of scope (user decision 2026-11-03). `npx skills` is the only user channel (AD-1).
 - **Release stamp and the eval record (open):** AD-12's stamp commit, and a weekly pin-roll that changes synced references, both change AD-14's skills hash, so neither can merge without a new local eval run. Epic 4 decides, before its stamp work, whether the stamp keys are left out of the hash and who runs evals for a pin-roll PR, including the AD-15 re-proofs it triggers. That decision also covers what the stamp edits (the shared `rpcn_check` source or the copies), and whether the eval-record hash should also cover `evals/` and `tools/eval_gate.py`.
 - **What users install (open):** `npx skills` installs from `main`, so between releases users get unreleased content under the last version stamp. Epic 4 picks one: treat every merge that changes `skills/` as a release, or pin the install to a tag. It also decides how a retired skill's folder is removed from users' installs.
+- **How `rpcn-explain` gaps reach maintainers (open):** an eval case, an issue or a log. The `rpcn-explain` epic decides.
+- **Bloblang functions and methods in the source index:** later. Until then `rpcn-explain` answers them from `blobl` runs on the binary and labels the rest `not known`.
+- **A requirement for component questions:** no initiative R binds AD-16 yet. Sofia adds one before the `rpcn-explain` epic is sliced.
 - **The trigger gate's setup:** decided on 2026-11-05 and moved into AD-13 ("What users install").
