@@ -27,7 +27,7 @@ import time
 
 SCHEMA_VERSION = 1
 PLUGIN_VERSION = "0.1.0"
-REFS_VERSION: str | None = "4.120.0"  # the newest pin, written by tools/gen_refs.py
+REFS_VERSION: str | None = "4.121.0"  # the newest pin, written by tools/gen_refs.py
 MIN_VERSION_STR = "4.100.0"
 VERSION_TIMEOUT_S = 10
 LINT_TIMEOUT_S = 60

@@ -5,7 +5,7 @@ compatibility: "Requires rpk with Redpanda Connect >= 4.100.0, and uv."
 license: Apache-2.0
 metadata:
   plugin-version: "0.1.0"
-  rpcn-refs-version: "4.120.0"
+  rpcn-refs-version: "4.121.0"
 ---
 
 # rpcn-test
