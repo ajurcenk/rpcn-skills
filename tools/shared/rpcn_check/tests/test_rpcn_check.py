@@ -3377,6 +3377,32 @@ class RealBinaryCommandsTest(unittest.TestCase):
             self.assertEqual(self._dedupe_on_cache(b, "dedupe_err_keep", resources, drop_on_err=False),
                              sorted(self._DEDUPE_LINES))
 
+    def test_resources_flag_r_on_lint_and_run(self) -> None:
+        """pipeline-files.md: a pipeline whose cache sits in its resources file.
+        `run` without the file stops before any message (exit 1), and `run -r
+        <file>` prints the message. `lint` passes with or without `-r`, so lint
+        alone doesn't show a missing file."""
+        (self.tmp / "res_flag.yaml").write_text(
+            "logger:\n  level: none\n"
+            "input:\n  generate: { count: 1, interval: '', mapping: 'root.id = \"a\"' }\n"
+            "pipeline:\n  processors:\n"
+            "    - cache: { resource: seen, operator: add, key: '${! json(\"id\") }', value: x }\n"
+            "output:\n  stdout: {}\n")
+        (self.tmp / "res_flag.resources.yaml").write_text("cache_resources:\n  - label: seen\n    memory: {}\n")
+
+        def call(b: str, *args: str) -> subprocess.CompletedProcess:
+            return subprocess.run([b, *args], cwd=self.tmp, capture_output=True, text=True, timeout=30)
+
+        for b in self.each():
+            bare = call(b, "run", "res_flag.yaml")
+            self.assertEqual(bare.returncode, 1, bare.stdout + bare.stderr)
+            self.assertNotIn('{"id":"a"}', bare.stdout)
+            with_r = call(b, "run", "-r", "res_flag.resources.yaml", "res_flag.yaml")
+            self.assertEqual(with_r.returncode, 0, with_r.stderr)
+            self.assertIn('{"id":"a"}', with_r.stdout)
+            for args in (("lint", "res_flag.yaml"), ("lint", "-r", "res_flag.resources.yaml", "res_flag.yaml")):
+                self.assertEqual(call(b, *args).returncode, 0, args)
+
     def test_fact_dedupe_description_warns_at_least_once(self) -> None:
         """The `dedupe` processor's description, as the binary reports it, warns
         that a distributed cache voids at-least-once delivery: it keeps a key

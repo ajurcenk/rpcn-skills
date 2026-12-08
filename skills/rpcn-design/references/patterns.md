@@ -13,7 +13,8 @@ Each entry gives:
 - **Components:** the rows it adds to Components. Pick and check each one
   with `list` and `fields` (Steps 3 and 4), as for any row.
 - **Basis:** the behaviour fact it rests on. "SOURCES: …" is a
-  `SOURCES.md` row proved by a test on both pins, 4.100.0 and 4.117.0;
+  `SOURCES.md` row proved by a test on both pins (the floor and the
+  newest);
   "fields: …" is what the binary reports at run time.
 
 Name a field (such as `max_retries`, `batching.count`, `max_in_flight`)

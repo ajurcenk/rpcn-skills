@@ -9,6 +9,7 @@
 - source_plan: `_bmad-output/initiative-rpcn-skills/tickets/epic-validation-foundation/tickets/story-trigger-evals-and-the-accuracy-gate-for-rpcn-test-plan.md`
   summary: AD-11's deprecated-component scan (epic 4) must not flag the plain phrase "Kafka Connect" in the trigger negative `evals/rpcn-test__miss_kafka_connect/prompt.md`, or that case must be exempt.
   evidence: AD-11 names `kafka` as a deprecated example and scans eval prompts. The negative case is required by story 1.7's frozen intent.
+  resolved: 2026-12-07 — closed by story 4.2: `uv run tools/validate_skills.py` passes on the real `evals/rpcn-test__miss_kafka_connect` and `evals/rpcn-author__miss_kafka_connect` prompts, and `tools/tests/test_validate_skills.py` (`test_prose_passes`) keeps the plain phrase "Kafka Connect" in a prompt passing. Recorded by story 4.9.
 - source_plan: `_bmad-output/backlog/bug-rpcn-test-report-never-ready-for-a-pipeline-in-a-subfolder-plan.md`
   summary: Make the subfolder scenarios fail on the old rpcn-test, by checking that no Bash call uses `cd` and that the report's `inputs[].file` has no directory part.
   evidence: The scenario passed against the old skill (`rpcn-test-skills/runs/20261103-151201`) because the agent ran `cd pipes`. The defect depends on whether the agent cds, and the runner has no check type for either condition. That needs a runner change plus tests in rpcn-test-skills.
@@ -22,6 +23,7 @@
 - source_plan: `_bmad-output/initiative-rpcn-skills/tickets/epic-author-and-test/tickets/story-tracer-rpcn-author-writes-a-pipeline-that-lints-clean-plan.md`
   summary: The AD-11 deprecated-scan exemption for "Kafka Connect" must also cover `evals/rpcn-author__miss_kafka_connect/prompt.md`, not only the rpcn-test negative.
   evidence: The existing deferred AD-11 entry names only `evals/rpcn-test__miss_kafka_connect/prompt.md`. Story 2.4 added a second prompt with the same phrase ("Write a Kafka Connect connector config …").
+  resolved: 2026-12-07 — closed by story 4.2: `uv run tools/validate_skills.py` passes on the real `evals/rpcn-test__miss_kafka_connect` and `evals/rpcn-author__miss_kafka_connect` prompts, and `tools/tests/test_validate_skills.py` (`test_prose_passes`) keeps the plain phrase "Kafka Connect" in a prompt passing. Recorded by story 4.9.
 - source_plan: `_bmad-output/initiative-rpcn-skills/tickets/epic-author-and-test/tickets/story-author-applies-a-test-report-s-proposed-changes-plan.md`
   summary: No scenario covers rpcn-author's "verdict pass, Proposed changes None." matrix row (nothing to apply, files unchanged, complete).
   evidence: The story 2.5 matrix audit found the row untested. The user chose to cover only the draft report and the Test-owned diff, to keep the eval cost down (2026-11-09).

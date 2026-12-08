@@ -36,6 +36,9 @@ cache_resources:
   this.
 - The pipeline refers to it by label, such as `resource: lookup` in a
   `cache` processor.
+- The reply says to pass the file with `-r` to `run` and `test`, as in
+  `rpk connect run -r <dir>/<name>.resources.yaml <dir>/<pipeline>`:
+  without it, `run` stops before any message. `lint` passes without it.
 - Check the component's fields with `fields caches <component>` (or its own
   category): they come without the `cache_resources[]` wrapper.
 - If the resources file already exists, never write over it: ask in the
