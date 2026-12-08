@@ -114,9 +114,11 @@ As rpcn-test's fix check does, never beside the pipeline:
 1. Write each changed file, with every item's diff applied, under its own
    name into `<system temp dir>/rpcn-author-${CLAUDE_SESSION_ID}/` (if the
    variable is not expanded, end the folder name in 8 random letters).
-   `<system temp dir>` is `/tmp` (on Windows, `%TEMP%`): never run a
-   command to learn the temp dir or the session ID. A changed `.blobl` copy: in the pipeline copy, point
-   its `from` at the copy's absolute path.
+   `<system temp dir>` is the temp folder the host names (such as a
+   `TMPDIR` its prompt gives), else `/tmp` (on Windows, `%TEMP%`): never
+   run a command to learn the temp dir or the session ID. A changed
+   `.blobl` copy: in the pipeline copy, point its `from` at the copy's
+   absolute path.
 2. Lint the pipeline copy as Step 6 does, with `--resources` the resources
    file (its copy when a diff changes it).
 3. On exit 1, revise the diffs, at most 2 times. A diff that still fails,
