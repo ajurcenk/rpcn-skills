@@ -85,7 +85,8 @@ component the binary doesn't list.
 First follow `references/questions.md`. Then write `<dir>/<pipeline>`:
 plain YAML, no comment block; secrets, addresses and credentials as
 `${ENV_VAR}`. For a resource, env var or mapping over 3 lines, follow
-`references/pipeline-files.md` (with `references/blobl-files.md`).
+`references/pipeline-files.md` (with `references/blobl-files.md`;
+a cache: `references/caches.md`).
 
 ## Step 6: Lint
 

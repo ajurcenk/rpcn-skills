@@ -124,11 +124,26 @@ adds up with `retry`). Building the chain is rpcn-author's job.
   `dedupe` recorded its key is dropped as a repeat when it is replayed.
 - **Components:** `processor | dedupe | Drop repeats of <key>`, and
   `cache | memory | Keys dedupe has seen, kept <window>`. When the
-  request names another cache (such as `redis`) and `list caches` lists
-  it, use it instead, and write the request's wish (any window too) as
-  intent only, with no claim about how that cache behaves.
+  request names another cache that `list caches` lists, its entry in
+  `caches.md` decides (with no entry, use it, writing the request's wish
+  as intent only, with no claim about how it behaves; for any cache but
+  `memory`, the request's window is intent only):
+  - Under "Drops repeats", such as `redis` (`caches.md`,
+    `dedupe-redis-drops-repeats`): it replaces `memory`.
+  - Under "Drops repeats only with a caveat", such as `mongodb`
+    (`caches.md`, `dedupe-mongodb-needs-a-unique-key-field`): it replaces
+    `memory`, and Idempotency says its caveat.
+  - Under "Lets every repeat through", such as `redpanda` (`caches.md`,
+    `dedupe-redpanda-lets-repeats-through`): keep `memory` and write
+    `[non-blocking] Which cache holds the keys dedupe has seen? Picked:
+    memory — <the named cache> lets every repeat through.`
+  - When the entry's Proof is a source reading, Idempotency says the
+    fact is read from the source, not run, and claims no more than the
+    entry's Claim.
 - **Basis:** SOURCES: `dedupe`. A `dedupe` processor with a `memory` cache
-  drops a message whose key it has already seen. Only `memory` is proved.
+  drops a message whose key it has already seen (`caches.md`,
+  `dedupe-memory-drops-repeats`). Every other cache's behaviour is its
+  `caches.md` entry.
   The window's basis is fields: `default_ttl`, the default and description
   `fields caches memory` reports.
   SOURCES: `dedupe` before a failed write: a replayed nacked message is

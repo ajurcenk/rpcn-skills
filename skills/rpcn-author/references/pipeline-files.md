@@ -18,6 +18,22 @@ cache_resources:
 - Top-level keys: `cache_resources`, `rate_limit_resources`,
   `input_resources`, `processor_resources`, `output_resources`. Each is a
   list of `label` plus one component.
+- A `dedupe` cache the request names and `list caches` lists: its entry
+  in `caches.md` decides (with no entry, use it as asked, with no claim
+  about how it behaves; for any cache but `memory`, the request's window
+  is intent only).
+  Under "Drops repeats" or "Drops repeats only with a caveat", use it,
+  and say a caveat in the reply. Under "Lets every repeat through", such
+  as `redpanda` (`caches.md`, `dedupe-redpanda-lets-repeats-through`),
+  use `memory` instead, and say why in one line of the reply. When the
+  entry's Proof is a source reading, the reply says the fact is read
+  from the source, not run.
+- A `redpanda` cache, for any use, needs a compacted topic (`caches.md`,
+  `redpanda-cache-reads-the-whole-partition`), which the cache doesn't
+  make (`caches.md`, `redpanda-cache-sets-no-topic-config`): the reply
+  says to create it first, with
+  `rpk topic create <topic> -c cleanup.policy=compact`. Lint can't check
+  this.
 - The pipeline refers to it by label, such as `resource: lookup` in a
   `cache` processor.
 - Check the component's fields with `fields caches <component>` (or its own

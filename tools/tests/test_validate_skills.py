@@ -84,6 +84,9 @@ Known pitfalls this skill watches for.
 - **Fixed in:** open
 """
 
+# Every skill's failure-modes.md is copied from tools/shared/failure-modes/ (AD-11).
+SHARED_TXT = "failure-modes/test.md references/failure-modes.md\n"
+
 BODY = """\
 # {name}
 
@@ -159,6 +162,7 @@ class TreeCase(unittest.TestCase):
         (skill / "scripts").mkdir()
         (skill / "references" / "guide.md").write_text("# guide\n")
         (skill / "references" / "failure-modes.md").write_text(FAILURE_MODES)
+        (skill / "shared.txt").write_text(SHARED_TXT)
         (skill / "scripts" / "tool.py").write_text("print('hi')\n")
         self.write_skill_md(
             skill, name=folder if name is None else name, description=description,
@@ -216,7 +220,7 @@ class CleanTree(TreeCase):
         )
 
     def test_shared_txt_is_neither_error_nor_warning(self) -> None:
-        (self.skill / "shared.txt").write_text("rpcn_check/rpcn_check.py scripts/tool.py\n")
+        (self.skill / "shared.txt").write_text("rpcn_check/rpcn_check.py scripts/tool.py\n" + SHARED_TXT)
         code, out = self.validate()
         self.assertEqual(code, 0, out)
         rep = self.report(out, "rpcn-test")
@@ -886,6 +890,222 @@ class FailureModesRule(TreeCase):
         self.assert_rule_error("rpcn-test", "failure-modes", fragment="entry 'Another' has no 'Fix' bullet")
 
 
+    def test_hand_written_failure_modes(self) -> None:
+        # Story 4.10: a failure-modes.md the skill's shared.txt doesn't copy
+        # from tools/shared/failure-modes/ is hand-written.
+        for manifest in ("", "rpcn_check/rpcn_check.py scripts/tool.py\n",
+                         "formats/x.md references/failure-modes.md\n"):
+            with self.subTest(manifest=manifest):
+                (self.skill / "shared.txt").write_text(manifest)
+                self.assert_rule_error("rpcn-test", "failure-modes",
+                                       fragment="rpcn-test: references/failure-modes.md is not copied")
+        (self.skill / "shared.txt").unlink()
+        self.assert_rule_error("rpcn-test", "failure-modes", fragment="rpcn-test: references/failure-modes.md is not copied")
+
+
+FACTS = """\
+# Caches
+
+Which caches let a `dedupe` processor drop a repeat.
+
+## Drops repeats
+
+### dedupe-lru-drops-repeats
+- **Claim:** A `dedupe` on an `lru` cache drops a repeat.
+- **Applies to:** 4.100.0\u20134.120.0
+- **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_lru
+- **Sources:** redpanda-data/benthos
+
+## Lets every repeat through
+
+### dedupe-redpanda-lets-repeats-through
+- **Claim:** A `dedupe` on a `redpanda` cache drops no repeat: the cache's
+  add writes a record without reading the topic.
+- **Applies to:** 4.100.0\u20134.120.0
+- **Proof:** source reading of `redpanda`: connect internal/impl/kafka/cache_redpanda.go, benthos internal/impl/pure/processor_dedupe.go
+- **Sources:** redpanda-data/connect, redpanda-data/benthos
+"""
+
+OUTSIDE = """\
+# Outside services
+
+Components that need a broker, database or cloud store.
+
+- `redpanda` (cache)
+- `redis` (cache)
+"""
+
+
+class FactsRule(TreeCase):
+    """The `facts` and `shared-folders` repo rules (epic 4 R8, story 4.10)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.facts_dir = self.root / "tools" / "shared" / "facts"
+        self.facts_dir.mkdir()
+        self.facts.write_text(FACTS)
+        (self.facts_dir / "outside-services.md").write_text(OUTSIDE)
+
+    @property
+    def facts(self) -> Path:
+        return self.facts_dir / "caches.md"
+
+    def assert_repo_error(self, rule: str, *needles: str) -> list[dict]:
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        self.assertFalse(out["ok"])
+        hits = [e for e in out["repo"] if e["rule"] == rule]
+        self.assertTrue(hits, f"no {rule!r} repo error: {out['repo']}")
+        self.assertTrue(
+            any(all(n in e["message"] for n in needles) for e in hits),
+            f"no {rule!r} message containing {needles}: {hits}",
+        )
+        return hits
+
+    def test_shipped_shape_passes(self) -> None:
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["repo"], [])
+
+    def test_missing_bullet(self) -> None:
+        self.facts.write_text(FACTS.replace("- **Sources:** redpanda-data/benthos\n", "", 1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
+                               "no 'Sources' bullet")
+
+    def test_extra_bullet(self) -> None:
+        self.facts.write_text(FACTS.replace("- **Sources:** redpanda-data/benthos\n",
+                                            "- **Sources:** redpanda-data/benthos\n- **Note:** x\n", 1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'", "'Note'")
+
+    def test_bullets_reordered(self) -> None:
+        self.facts.write_text(FACTS.replace(
+            "- **Applies to:** 4.100.0\u20134.120.0\n- **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_lru\n",
+            "- **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_lru\n- **Applies to:** 4.100.0\u20134.120.0\n",
+            1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
+                               "out of order", "Proof, Applies to")
+
+    def test_applies_to_not_a_range(self) -> None:
+        for bad in ("4.100.0", "4.100.0-4.120.0", "4.120.0\u20134.100.0", "4.100\u20134.120.0", "both pins"):
+            with self.subTest(applies_to=bad):
+                self.facts.write_text(FACTS.replace("4.100.0\u20134.120.0", bad, 1))
+                self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
+                                       "'Applies to'")
+
+    def test_duplicate_id(self) -> None:
+        entry = "## More\n\n### dedupe-lru-drops-repeats" + FACTS.split("### dedupe-lru-drops-repeats")[1].split("## Lets")[0]
+        with self.subTest(where="same file"):
+            self.facts.write_text(FACTS + "\n" + entry)
+            self.assert_repo_error("facts", "'dedupe-lru-drops-repeats'", "already used in tools/shared/facts/caches.md")
+        with self.subTest(where="another file"):
+            self.facts.write_text(FACTS)
+            (self.facts_dir / "more.md").write_text("# More\n\nMore facts.\n\n" + entry)
+            self.assert_repo_error("facts", "tools/shared/facts/more.md", "'dedupe-lru-drops-repeats'",
+                                   "already used in tools/shared/facts/caches.md")
+
+    def test_id_not_kebab_case(self) -> None:
+        self.facts.write_text(FACTS.replace("### dedupe-lru-drops-repeats", "### Dedupe_LRU", 1))
+        self.assert_repo_error("facts", "'Dedupe_LRU'", "not kebab-case")
+
+    def test_names_a_skill(self) -> None:
+        self.facts.write_text(FACTS.replace("drop a repeat.\n", "drop a repeat, for `rpcn-design`.\n", 1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "names a skill", "rpcn-design")
+
+    def test_source_reading_off_the_list(self) -> None:
+        self.facts.write_text(FACTS.replace(
+            "- **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_lru",
+            "- **Proof:** source reading of `lru`: benthos internal/impl/pure/cache_lru.go", 1))
+        self.assert_repo_error("facts", "'dedupe-lru-drops-repeats'", "`lru`", "not on tools/shared/facts/outside-services.md")
+
+    def test_bad_proof(self) -> None:
+        for bad in ("checked by hand", "source reading: connect internal/impl/kafka/cache_redpanda.go",
+                    "source reading of redpanda: connect x.go"):
+            with self.subTest(proof=bad):
+                self.facts.write_text(FACTS.replace(
+                    "- **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_lru",
+                    f"- **Proof:** {bad}", 1))
+                self.assert_repo_error("facts", "'dedupe-lru-drops-repeats'", "'Proof' that is neither")
+
+    def test_proof_repo_not_connect_or_benthos(self) -> None:
+        self.facts.write_text(FACTS.replace("connect internal/impl/kafka/cache_redpanda.go",
+                                            "franz-go pkg/kgo/producer.go", 1))
+        self.assert_repo_error("facts", "'dedupe-redpanda-lets-repeats-through'", "'franz-go pkg/kgo/producer.go'")
+
+    def test_outside_services_is_a_list(self) -> None:
+        # The list passes with no '### <id>' entries: it is not read as a facts file.
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        (self.facts_dir / "outside-services.md").write_text(OUTSIDE + "- redis, a cache\n- `redis` (cache)\n")
+        self.assert_repo_error("facts", "outside-services.md", "is not a '- `<component>` (<category>)' line")
+        self.assert_repo_error("facts", "outside-services.md", "`redis` is listed twice")
+
+    def test_no_title_or_sentence(self) -> None:
+        self.facts.write_text(FACTS.replace("# Caches\n", "Caches\n", 1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'# <Title>'")
+        self.facts.write_text(FACTS.replace("Which caches let a `dedupe` processor drop a repeat.\n", "", 1))
+        self.assert_repo_error("facts", "tools/shared/facts/caches.md", "no sentence after its title")
+
+    def test_stray_shared_folder(self) -> None:
+        stray = self.root / "tools" / "shared" / "caches"
+        stray.mkdir()
+        (stray / "caches.md").write_text(FACTS)
+        self.assert_repo_error("shared-folders", "tools/shared/caches/",
+                               "rpcn_check, formats, generated, failure-modes, facts")
+
+    def test_proof_line_is_not_a_deprecated_use(self) -> None:
+        # A facts copy names a cache whose name is deprecated in another
+        # category (`sql`) in its Proof; the deprecated scan skips that line
+        # only in a reference shared.txt copies from facts/.
+        proof = "# guide\n\n- **Proof:** source reading of `kafka`: connect x.go\n"
+        ref = self.skill / "references" / "guide.md"
+        ref.write_text(proof)
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:3 uses `kafka`")
+        (self.skill / "shared.txt").write_text(SHARED_TXT + "facts/caches.md references/guide.md\n")
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        ref.write_text(proof + "- **Claim:** reads from `kafka`.\n")
+        self.assert_rule_error("rpcn-test", "deprecated", fragment="references/guide.md:4 uses `kafka`")
+
+    def test_facts_entry_outside_facts_folder(self) -> None:
+        entry = FACTS.split("## Lets")[0]
+        for rel in ("formats/x.md", "failure-modes/x.md"):
+            with self.subTest(where=rel):
+                path = self.root / "tools" / "shared" / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(entry.replace("dedupe-lru", "other-lru"))
+                self.assert_repo_error("facts", f"tools/shared/{rel} has a facts entry",
+                                       "lives only in tools/shared/facts/")
+                path.unlink()
+
+    def test_facts_subfolder(self) -> None:
+        sub = self.facts_dir / "more"
+        sub.mkdir()
+        (sub / "x.md").write_text(FACTS.split("## Lets")[0].replace("dedupe-lru", "other-lru"))
+        self.assert_repo_error("facts", "tools/shared/facts/more/ is a subfolder")
+        self.assert_repo_error("facts", "tools/shared/facts/more/x.md has a facts entry")
+
+    def test_hand_written_facts_in_a_skill(self) -> None:
+        (self.skill / "references" / "guide.md").write_text(FACTS.replace("dedupe-", "local-"))
+        self.assert_repo_error("facts", "skills/rpcn-test/references/guide.md has a facts entry",
+                               "not copied from tools/shared/facts/")
+        (self.skill / "shared.txt").write_text(SHARED_TXT + "facts/caches.md references/guide.md\n")
+        (self.skill / "references" / "guide.md").write_text(FACTS)
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+
+    def test_broken_citation(self) -> None:
+        ref = self.skill / "references" / "guide.md"
+        ref.write_text("# guide\n\nKeep `memory` (`caches.md`,\n`dedupe-lru-drops-repeats`).\n")
+        code, out = self.validate()
+        self.assertEqual(code, 0, out)
+        ref.write_text("# guide\n\nKeep `memory` (`caches.md`,\n`dedupe-gone`).\n")
+        self.assert_repo_error("facts", "skills/rpcn-test/references/guide.md cites `dedupe-gone`",
+                               "tools/shared/facts/caches.md has no entry")
+        ref.write_text("# guide\n\nKeep `memory` (`nope.md`, `dedupe-lru-drops-repeats`).\n")
+        self.assert_repo_error("facts", "skills/rpcn-test/references/guide.md cites `dedupe-lru-drops-repeats` in `nope.md`",
+                               "not a facts file")
+
+
 class RealRepo(unittest.TestCase):
     def test_repo_passes(self) -> None:
         code, out = run_validate(REPO_ROOT)
@@ -951,6 +1171,21 @@ class RealRepo(unittest.TestCase):
         for skill, issue in issues.items():
             text = (REPO_ROOT / "skills" / skill / "references" / "failure-modes.md").read_text()
             self.assertIn(f"https://github.com/redpanda-data/connect/issues/{issue}", text, skill)
+
+
+    def test_every_cited_fact_id_exists(self) -> None:
+        # Story 4.10 acceptance: each fact id a skill reference cites, as in
+        # (`caches.md`, `<id>`), is an entry in that facts file.
+        import re
+        facts = REPO_ROOT / "tools" / "shared" / "facts"
+        ids = {p.name: set(re.findall(r"^### (\S+)$", p.read_text(), re.MULTILINE)) for p in facts.glob("*.md")}
+        cited = 0
+        for ref in sorted((REPO_ROOT / "skills").glob("*/references/*.md")):
+            for name, fact_id in re.findall(r"\(`([a-z0-9-]+\.md)`,\s+`([a-z0-9-]+)`\)", ref.read_text()):
+                cited += 1
+                self.assertIn(name, ids, f"{ref}: cites {name}, which is no facts file")
+                self.assertIn(fact_id, ids[name], f"{ref}: cites {fact_id!r}, which {name} has no entry for")
+        self.assertGreater(cited, 0)
 
 
 FAILURE_MODES_UNNAMED = {

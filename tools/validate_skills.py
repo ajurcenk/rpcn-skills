@@ -35,7 +35,9 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                Fences nest as in CommonMark; in a `diff` fence only added
                and context lines count. A reference that is not `.md` is
                read as all code. Generated files and SOURCES.md are not
-               scanned.
+               scanned. In a facts copy (a reference the skill's shared.txt
+               copies from facts/), a `- **Proof:**` line is not scanned
+               either: the facts rule checks the components it names.
 
   stamps       the frontmatter's `metadata.plugin-version` equals `version` in
                .claude-plugin/plugin.json, and `metadata.rpcn-refs-version`
@@ -51,6 +53,10 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                Symptom, Cause and Fix have text. The file's first line is
                `# Failure modes`, with a sentence before the first `##`.
                Each failure names the entry and the missing or bad bullet.
+               The file is copied from tools/shared/failure-modes/: the
+               skill's shared.txt has a `failure-modes/<file>.md
+               references/failure-modes.md` line (AD-2, AD-11), so no skill
+               keeps a hand-written one.
 
 The `deprecated` rule also scans every eval prompt, evals/*/prompt.md. Those
 failures belong to no skill, so they go in the top-level `evals` list, each
@@ -60,6 +66,32 @@ The `stamps` rule also reads tools/shared/rpcn_check/rpcn_check.py as text:
 its `PLUGIN_VERSION` must equal plugin.json's `version`, and its
 `REFS_VERSION` the index's `pin`. Those failures belong to no skill, so they
 go in the top-level `repo` list, each naming the file.
+
+Two more repo-level rules also go in the `repo` list:
+
+  shared-folders  every folder in tools/shared/ is one of rpcn_check,
+               formats, generated, failure-modes and facts (AD-2), so a
+               facts file can't live outside facts/.
+  facts        each tools/shared/facts/<topic>.md, except
+               outside-services.md, has the AD-11 facts-only shape: a
+               `# <Title>` line and a sentence, then entries, each a
+               `### <id>` (kebab-case, unique across the facts files) whose
+               bullets are exactly, in order, `- **Claim:**`,
+               `- **Applies to:**` (an X.Y.Z–X.Y.Z range, low first),
+               `- **Proof:**` and `- **Sources:**`. `##` headings may group
+               entries. The Proof is `binary test: <test name>`, or `source reading of
+               `<component>`[, …]: <repo> <path>[, …]` with repo `connect`
+               or `benthos`, where every component is listed in
+               outside-services.md (AD-15). A facts file names no `rpcn-`
+               skill. outside-services.md is a list, one
+               `- `<component>` (<category>)` line each, with no repeats.
+               A facts file lives only in tools/shared/facts/ (AD-11): a
+               subfolder of facts/ fails, and so does any other .md under
+               tools/shared/, or a skill reference its shared.txt doesn't
+               copy from facts/, that has a `- **Claim:**` bullet under a
+               `### ` heading. Each citation (`<file>.md`, `<id>`) in
+               skills/*/references/*.md names a facts file and one of its
+               ids.
 
 Prints one JSON object:
   {"ok": bool,
@@ -128,6 +160,10 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 # In fenced code: a YAML key, optionally a list item's (`- name:`).
 YAML_KEY_RE = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_-]+):(?:\s|$)")
+# A facts entry's Proof bullet (AD-11) names the components it was read for,
+# such as the `sql` cache, which the facts rule checks against
+# outside-services.md; the deprecated scan skips it.
+FACT_PROOF_LINE_RE = re.compile(r"^- \*\*Proof:\*\* ")
 STRAY_DIRS = {"__pycache__"}
 STRAY_FILES = {".DS_Store"}
 STRAY_SUFFIXES = {".pyc"}
@@ -323,14 +359,15 @@ def check_rpcn_check(root: Path, stamps: Stamps) -> list[dict]:
 
 
 def deprecated_uses(
-    text: str, blocked: dict[str, str], *, all_code: bool = False,
+    text: str, blocked: dict[str, str], *, all_code: bool = False, skip_proof: bool = False,
 ) -> list[tuple[int, str]]:
     """(line number, name) for each blocked name used as a component.
 
     Fences follow CommonMark: a fence closes only on the same character, at
     least as long, with no info string, so shorter fences inside are code. In
     a `diff` fence the one-character prefix is dropped, and removed lines and
-    headers are skipped. With all_code, every line is fenced code.
+    headers are skipped. With all_code, every line is fenced code. With
+    skip_proof (a facts copy), a facts entry's Proof line is skipped.
     """
     hits: list[tuple[int, str]] = []
     fence: tuple[str, int, bool] | None = None  # (char, length, is diff)
@@ -361,6 +398,8 @@ def deprecated_uses(
             if k and k.group(1) in blocked:
                 hits.append((lineno, k.group(1)))
             continue
+        if skip_proof and FACT_PROOF_LINE_RE.match(line):
+            continue  # a facts entry's Proof, checked by the facts rule
         seen: set[str] = set()
         for span in CODE_SPAN_RE.finditer(line):
             content = span.group(2).strip()
@@ -371,7 +410,9 @@ def deprecated_uses(
     return hits
 
 
-def deprecated_messages(path: Path, label: str, blocked: dict[str, str]) -> list[str]:
+def deprecated_messages(
+    path: Path, label: str, blocked: dict[str, str], *, skip_proof: bool = False,
+) -> list[str]:
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -379,12 +420,13 @@ def deprecated_messages(path: Path, label: str, blocked: dict[str, str]) -> list
     all_code = path.suffix != ".md"
     return [
         f"{label}:{lineno} uses `{name}` as a component, which is {blocked[name]}"
-        for lineno, name in deprecated_uses(text, blocked, all_code=all_code)
+        for lineno, name in deprecated_uses(text, blocked, all_code=all_code, skip_proof=skip_proof)
     ]
 
 
 def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, str]) -> None:
     files = [skill_dir / "SKILL.md"]
+    copies = facts_copies(skill_dir)
     refs_dir = skill_dir / "references"
     if refs_dir.is_dir():
         files += sorted(p for p in refs_dir.rglob("*") if p.is_file())
@@ -398,7 +440,8 @@ def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, str]) -> Non
             or STRAY_DIRS & set(rel.parts)
         ):
             continue
-        for message in deprecated_messages(path, rel.as_posix(), blocked):
+        for message in deprecated_messages(path, rel.as_posix(), blocked,
+                                           skip_proof=rel.as_posix() in copies):
             r.error("deprecated", message)
 
 
@@ -583,6 +626,8 @@ def check_file_refs(r: Report, skill_dir: Path, text: str) -> None:
 
 
 FAILURE_MODES = "references/failure-modes.md"
+MANIFEST = "shared.txt"
+FM_SHARED_DIR = "failure-modes"
 FM_LABELS = ("Symptom", "Cause", "Fix", "Source", "Fixed in")
 FM_BULLET_RE = re.compile(r"^- \*\*([^*]+):\*\*\s*(.*)$")
 FM_SOURCE_RE = re.compile(r"https://github\.com/redpanda-data/connect/issues/[1-9][0-9]*")
@@ -592,7 +637,15 @@ FM_FIXED_RE = re.compile(r"(?:[0-9]+\.[0-9]+\.[0-9]+|open)")
 def failure_mode_entries(text: str) -> list[tuple[str, list[tuple[str, str]]]]:
     """Each `## ` section outside fences, as (title, [(label, value)]) for its
     top-level bullets. A line that is not a bullet is a continuation."""
+    return heading_entries(text, 2)
+
+
+def heading_entries(text: str, level: int) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Each heading of `level` outside fences, as (title, [(label, value)]) for
+    its top-level bullets. A line that is not a bullet is a continuation; a
+    heading of a higher rank (fewer `#`) ends the entry."""
     entries: list[tuple[str, list[tuple[str, str]]]] = []
+    current = False
     fence: str | None = None
     for line in text.splitlines():
         m = FENCE_RE.match(line)
@@ -606,14 +659,46 @@ def failure_mode_entries(text: str) -> list[tuple[str, list[tuple[str, str]]]]:
             continue
         h = HEADING_RE.match(line)
         if h:
-            if len(h.group(1)) == 2:
+            if len(h.group(1)) == level:
                 entries.append((h.group(2).strip(), []))
+                current = True
+            elif len(h.group(1)) < level:
+                current = False
             continue
-        if not entries or not line.startswith("- "):
+        if not current or not line.startswith("- "):
             continue
         b = FM_BULLET_RE.match(line)
         entries[-1][1].append((b.group(1).strip(), b.group(2).strip()) if b else (line[2:].strip(), ""))
     return entries
+
+
+def shared_copies(skill_dir: Path) -> dict[str, str]:
+    """dest -> source for each mapping in the skill's shared.txt (AD-2)."""
+    manifest = skill_dir / MANIFEST
+    if not manifest.is_file():
+        return {}
+    copies: dict[str, str] = {}
+    for raw in manifest.read_text(encoding="utf-8").splitlines():
+        parts = raw.split("#", 1)[0].split()
+        if len(parts) == 2 and ".." not in PurePosixPath(parts[0]).parts:
+            copies[parts[1]] = parts[0]
+    return copies
+
+
+def copied_from(skill_dir: Path, folder: str) -> set[str]:
+    """The skill's dests that shared.txt copies from tools/shared/<folder>/."""
+    return {dest for dest, src in shared_copies(skill_dir).items()
+            if PurePosixPath(src).parts[:1] == (folder,)}
+
+
+def facts_copies(skill_dir: Path) -> set[str]:
+    return copied_from(skill_dir, "facts")
+
+
+def failure_modes_shared(skill_dir: Path) -> bool:
+    """Whether the skill's shared.txt copies its failure-modes.md from
+    tools/shared/failure-modes/ (AD-2, AD-11)."""
+    return FAILURE_MODES in copied_from(skill_dir, FM_SHARED_DIR)
 
 
 def check_failure_modes(r: Report, skill_dir: Path) -> None:
@@ -621,6 +706,11 @@ def check_failure_modes(r: Report, skill_dir: Path) -> None:
     if not path.is_file():
         r.error("failure-modes", f"the skill has no {FAILURE_MODES}")
         return
+    if not failure_modes_shared(skill_dir):
+        r.error("failure-modes", f"{r.skill}: {FAILURE_MODES} is not copied from "
+                f"tools/shared/{FM_SHARED_DIR}/: its {MANIFEST} has no "
+                f"'{FM_SHARED_DIR}/<file>.md {FAILURE_MODES}' line, and no skill keeps "
+                "a hand-written failure-modes file (AD-11)")
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     if not lines or lines[0].strip() != "# Failure modes":
@@ -661,6 +751,195 @@ def check_failure_modes(r: Report, skill_dir: Path) -> None:
         if not FM_FIXED_RE.fullmatch(values["Fixed in"]):
             r.error("failure-modes", f"{where} has a 'Fixed in' that is not X.Y.Z or 'open': "
                     f"{values['Fixed in']!r}")
+
+
+SHARED = Path("tools") / "shared"
+SHARED_FOLDERS = ("rpcn_check", "formats", "generated", "failure-modes", "facts")
+FACTS = SHARED / "facts"
+OUTSIDE_SERVICES = "outside-services.md"
+FACT_LABELS = ("Claim", "Applies to", "Proof", "Sources")
+FACT_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+FACT_RANGE_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)\u2013([0-9]+)\.([0-9]+)\.([0-9]+)$")
+FACT_BINARY_RE = re.compile(r"^binary test: ([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)$")
+FACT_SOURCE_RE = re.compile(r"^source reading of ((?:`[^`\s]+`)(?:, `[^`\s]+`)*): (.+)$")
+FACT_REPO_PATH_RE = re.compile(r"^(connect|benthos) ([^\s,]+)$")
+SKILL_NAME_RE = re.compile(r"(?<![\w-])rpcn-[a-z0-9]")
+OUTSIDE_LINE_RE = re.compile(r"^- `([a-z0-9_]+)` \(([a-z_-]+)\)$")
+
+
+def check_shared_folders(root: Path) -> list[dict]:
+    """Every folder in tools/shared/ is one AD-2 names (AD-2, AD-11)."""
+    shared = root / SHARED
+    if not shared.is_dir():
+        return []
+    return [
+        {"rule": "shared-folders", "message":
+         f"{(SHARED / p.name).as_posix()}/ is not one of {', '.join(SHARED_FOLDERS)}: "
+         "shared sources live only in those folders, and facts only in facts/ (AD-2, AD-11)"}
+        for p in sorted(shared.iterdir())
+        if p.is_dir() and p.name not in SHARED_FOLDERS and p.name not in STRAY_DIRS
+    ]
+
+
+def load_outside_services(root: Path, failures: list[dict]) -> set[str]:
+    """The components tools/shared/facts/outside-services.md lists."""
+    path = root / FACTS / OUTSIDE_SERVICES
+    where = (FACTS / OUTSIDE_SERVICES).as_posix()
+    if not path.is_file():
+        return set()
+    names: set[str] = set()
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.startswith("- "):
+            continue
+        m = OUTSIDE_LINE_RE.match(line)
+        if not m:
+            failures.append({"rule": "facts", "message":
+                             f"{where}:{lineno}: {line!r} is not a '- `<component>` (<category>)' line"})
+        elif m.group(1) in names:
+            failures.append({"rule": "facts", "message":
+                             f"{where}:{lineno}: `{m.group(1)}` is listed twice"})
+        else:
+            names.add(m.group(1))
+    return names
+
+
+def check_fact_proof(where: str, proof: str, outside: set[str]) -> list[str]:
+    if FACT_BINARY_RE.match(proof):
+        return []
+    m = FACT_SOURCE_RE.match(proof)
+    if not m:
+        return [f"{where} has a 'Proof' that is neither 'binary test: <test name>' nor "
+                f"'source reading of `<component>`[, …]: <repo> <path>[, …]': {proof!r}"]
+    problems = []
+    for component in re.findall(r"`([^`]+)`", m.group(1)):
+        if component not in outside:
+            problems.append(
+                f"{where} has a source-reading 'Proof' for `{component}`, which is not on "
+                f"{(FACTS / OUTSIDE_SERVICES).as_posix()}: prove it by a binary test (AD-15)")
+    for pair in m.group(2).split(","):
+        if not FACT_REPO_PATH_RE.match(pair.strip()):
+            problems.append(f"{where} has a 'Proof' source {pair.strip()!r} that is not "
+                            "'connect <path>' or 'benthos <path>'")
+    return problems
+
+
+def has_fact_entry(text: str) -> bool:
+    return any("Claim" in [label for label, _ in bullets] for _, bullets in heading_entries(text, 3))
+
+
+CITATION_RE = re.compile(r"\(`([A-Za-z0-9_.-]+\.md)`,\s+`([a-z0-9-]+)`\)")
+
+
+def check_facts(root: Path) -> list[dict]:
+    """The facts files' shape, where facts may live, and the skills' citations."""
+    failures = check_facts_files(root)
+
+    def fail(message: str) -> None:
+        failures.append({"rule": "facts", "message": message})
+
+    folder = root / FACTS
+    shared = root / SHARED
+    if folder.is_dir():
+        for p in sorted(folder.iterdir()):
+            if p.is_dir() and p.name not in STRAY_DIRS:
+                fail(f"{(FACTS / p.name).as_posix()}/ is a subfolder: a facts file lives only "
+                     f"in {FACTS.as_posix()}/ itself (AD-11)")
+    if shared.is_dir():
+        for p in sorted(shared.rglob("*.md")):
+            if p.parent == folder or not p.is_file():
+                continue
+            if has_fact_entry(p.read_text(encoding="utf-8", errors="replace")):
+                fail(f"{p.relative_to(root).as_posix()} has a facts entry: a facts file lives "
+                     f"only in {FACTS.as_posix()}/ (AD-11)")
+
+    ids: dict[str, set[str]] = {}
+    if folder.is_dir():
+        for p in folder.glob("*.md"):
+            if p.name != OUTSIDE_SERVICES:
+                ids[p.name] = {i for i, _ in heading_entries(p.read_text(encoding="utf-8"), 3)}
+    skills_dir = root / "skills"
+    for skill_dir in sorted(p for p in skills_dir.iterdir() if p.is_dir()) if skills_dir.is_dir() else []:
+        copies = facts_copies(skill_dir)
+        for ref in sorted((skill_dir / "references").glob("*.md")):
+            rel = ref.relative_to(skill_dir).as_posix()
+            label = ref.relative_to(root).as_posix()
+            text = ref.read_text(encoding="utf-8", errors="replace")
+            if rel not in copies and has_fact_entry(text):
+                fail(f"{label} has a facts entry but is not copied from {FACTS.as_posix()}/: "
+                     f"a facts file lives only in {FACTS.as_posix()}/ (AD-11)")
+            for name, fact_id in CITATION_RE.findall(text):
+                if name not in ids:
+                    fail(f"{label} cites `{fact_id}` in `{name}`, which is not a facts file "
+                             f"in {FACTS.as_posix()}/")
+                elif fact_id not in ids[name]:
+                    fail(f"{label} cites `{fact_id}`, which {FACTS.as_posix()}/{name} has no entry for")
+    return failures
+
+
+def check_facts_files(root: Path) -> list[dict]:
+    """Each tools/shared/facts/<topic>.md has the AD-11 facts-only shape."""
+    folder = root / FACTS
+    if not folder.is_dir():
+        return []
+    failures: list[dict] = []
+    outside = load_outside_services(root, failures)
+    seen: dict[str, str] = {}
+    for path in sorted(folder.glob("*.md")):
+        if path.name == OUTSIDE_SERVICES:
+            continue
+        where = (FACTS / path.name).as_posix()
+
+        def fail(message: str) -> None:
+            failures.append({"rule": "facts", "message": message})
+
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        if not lines or not re.match(r"^# \S", lines[0]):
+            fail(f"{where} does not start with a '# <Title>' line")
+        elif not any(line.strip() for line in
+                     next((lines[1:i] for i, ln in enumerate(lines) if i and ln.startswith("#")), lines[1:])):
+            fail(f"{where} has no sentence after its title")
+        for lineno, line in enumerate(lines, start=1):
+            m = SKILL_NAME_RE.search(line)
+            if m:
+                fail(f"{where}:{lineno} names a skill ({line[m.start():].split()[0].strip('`.,;:()')}): "
+                     "a facts file holds facts only, and directions live in the skill (AD-11)")
+                break
+        entries = heading_entries(text, 3)
+        if not entries:
+            fail(f"{where} has no entry (a '### <id>' section)")
+        for fact_id, bullets in entries:
+            at = f"{where} entry {fact_id!r}"
+            if not FACT_ID_RE.match(fact_id):
+                fail(f"{at} has an id that is not kebab-case")
+            if fact_id in seen:
+                fail(f"{at} has an id already used in {seen[fact_id]}")
+            else:
+                seen[fact_id] = where
+            labels = [label for label, _ in bullets]
+            if labels != list(FACT_LABELS):
+                missing = [x for x in FACT_LABELS if x not in labels]
+                extra = [x for x in labels if x not in FACT_LABELS]
+                if missing:
+                    fail(f"{at} has no '{missing[0]}' bullet")
+                elif extra:
+                    fail(f"{at} has a bullet '{extra[0]}' that is not one of "
+                         f"{', '.join(FACT_LABELS)}")
+                else:
+                    fail(f"{at} has its bullets out of order or repeated: {', '.join(labels)}; "
+                         f"they must be {', '.join(FACT_LABELS)}")
+                continue
+            values = dict(bullets)
+            for label in ("Claim", "Sources"):
+                if not values[label]:
+                    fail(f"{at} has an empty '{label}' bullet")
+            r = FACT_RANGE_RE.match(values["Applies to"])
+            if not r or tuple(map(int, r.groups()[:3])) > tuple(map(int, r.groups()[3:])):
+                fail(f"{at} has an 'Applies to' that is not an X.Y.Z\u2013X.Y.Z range: "
+                     f"{values['Applies to']!r}")
+            for message in check_fact_proof(at, values["Proof"], outside):
+                fail(message)
+    return failures
 
 
 def check_next(r: Report, body: str) -> None:
@@ -754,7 +1033,7 @@ def run(root: Path) -> tuple[dict, int]:
     names = {p.name for p in skill_dirs}
     reports = [check_skill(p, clash, retired, names, blocked, stamps) for p in skill_dirs]
     evals = check_eval_prompts(root, blocked)
-    repo = check_rpcn_check(root, stamps)
+    repo = check_rpcn_check(root, stamps) + check_shared_folders(root) + check_facts(root)
     failed = any(r.errors for r in reports) or bool(evals) or bool(repo)
     result = {
         "ok": not failed, "skills": [r.as_dict() for r in reports], "evals": evals,

@@ -51,7 +51,10 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py hash <file>
    the Step 3 category (`input`, `output`, `processor`, `cache`,
    `rate_limit`, `buffer`, `metrics`, `tracer`). Every component that
    Inputs, Outputs or Error handling names has a row. A role is one short
-   phrase, with no `|`.
+   phrase, with no `|`. A `redpanda` cache's role names its topic as
+   compacted, as in `Keys in compacted topic ${CACHE_TOPIC}`
+   (`caches.md`, `redpanda-cache-reads-the-whole-partition`); lint can't
+   check it.
 5. **Error handling:** as below, with `patterns.md` patterns 1 to 3.
 6. **Delivery and ordering:** what the request says about the delivery
    guarantee and ordering, with `patterns.md` pattern 6, else `None.`

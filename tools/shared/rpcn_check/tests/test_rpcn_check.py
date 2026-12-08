@@ -3302,6 +3302,97 @@ class RealBinaryCommandsTest(unittest.TestCase):
             self.assertEqual(code, 2, out)
             self.assertIn("timed out", out["errors"][0]["message"])
 
+    # Facts in tools/shared/facts/caches.md: which in-memory caches let a
+    # `dedupe` drop a repeat. Keys e1, e2, e1 through `dedupe` on each cache.
+    _DEDUPE_LINES = ['{"event_id":"e1","n":1}', '{"event_id":"e2","n":2}', '{"event_id":"e1","n":3}']
+
+    def _dedupe_on_cache(self, b: str, name: str, resources: str, *, drop_on_err: bool = True) -> list[str]:
+        config = (
+            "logger:\n  level: none\n"
+            "input:\n  stdin: {}\n"
+            "pipeline:\n  threads: 1\n  processors:\n"
+            "    - dedupe:\n        cache: seen\n        key: '${! json(\"event_id\") }'\n"
+            + ("" if drop_on_err else "        drop_on_err: false\n")
+            + "output:\n  stdout: {}\n"
+            "cache_resources:\n" + resources
+        )
+        return sorted(self._run_pattern(b, name, config, self._DEDUPE_LINES)["data"]["outputs"])
+
+    def test_fact_dedupe_cache_lru(self) -> None:
+        """A `dedupe` on an `lru` cache drops a repeat."""
+        for b in self.each():
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_lru", "  - label: seen\n    lru: {}\n"),
+                             self._DEDUPE_LINES[:2])
+
+    def test_fact_dedupe_cache_ttlru(self) -> None:
+        """A `dedupe` on a `ttlru` cache drops a repeat."""
+        for b in self.each():
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_ttlru", "  - label: seen\n    ttlru: {}\n"),
+                             self._DEDUPE_LINES[:2])
+
+    def test_fact_dedupe_cache_file(self) -> None:
+        """A `dedupe` on a `file` cache (a fresh directory per binary) drops a repeat."""
+        for i, b in enumerate(self.each()):
+            directory = self.tmp / f"file_cache_{i}"
+            directory.mkdir()
+            resources = f"  - label: seen\n    file:\n      directory: '{directory}'\n"
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_file", resources), self._DEDUPE_LINES[:2])
+
+    def test_fact_dedupe_cache_multilevel(self) -> None:
+        """A `dedupe` on a `multilevel` cache over two `memory` caches drops a repeat."""
+        resources = (
+            "  - label: seen\n    multilevel: [ first, second ]\n"
+            "  - label: first\n    memory: {}\n"
+            "  - label: second\n    memory: {}\n"
+        )
+        for b in self.each():
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_multilevel", resources), self._DEDUPE_LINES[:2])
+
+    def test_fact_dedupe_cache_noop(self) -> None:
+        """A `dedupe` on a `noop` cache lets every repeat through. With
+        `drop_on_err: false`, a failed add would not read as a repeat."""
+        for b in self.each():
+            self.assertEqual(
+                self._dedupe_on_cache(b, "dedupe_noop", "  - label: seen\n    noop: {}\n", drop_on_err=False),
+                sorted(self._DEDUPE_LINES))
+
+    def test_fact_dedupe_cache_ristretto(self) -> None:
+        """A `dedupe` on a `ristretto` cache lets every repeat through. With
+        `drop_on_err: false`, a dropped set would not read as a repeat."""
+        for b in self.each():
+            self.assertEqual(
+                self._dedupe_on_cache(b, "dedupe_ristretto", "  - label: seen\n    ristretto: {}\n",
+                                      drop_on_err=False),
+                sorted(self._DEDUPE_LINES))
+
+    def test_fact_dedupe_cache_error_follows_drop_on_err(self) -> None:
+        """When the cache's add fails (a `file` cache whose `directory` is a
+        regular file), `dedupe` drops every message with the default
+        `drop_on_err`, and lets every message on with `drop_on_err: false`."""
+        not_a_dir = self.tmp / "not_a_dir"
+        not_a_dir.write_text("")
+        resources = f"  - label: seen\n    file:\n      directory: '{not_a_dir}'\n"
+        for b in self.each():
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_err_drop", resources), [])
+            self.assertEqual(self._dedupe_on_cache(b, "dedupe_err_keep", resources, drop_on_err=False),
+                             sorted(self._DEDUPE_LINES))
+
+    def test_fact_dedupe_description_warns_at_least_once(self) -> None:
+        """The `dedupe` processor's description, as the binary reports it, warns
+        that a distributed cache voids at-least-once delivery: it keeps a key
+        whose message never left the pipeline, so after an output outage and a
+        restart that message is lost."""
+        spec = importlib.util.spec_from_file_location("rpcn_check_dedupe_doc", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for b in self.each():
+            parsed, why = module._list_json({"argv": module._argv_for(b)}, ["--format", "json-full", "processors"])
+            self.assertIsNone(why)
+            text = " ".join(next(c for c in parsed["processors"] if c["name"] == "dedupe")["description"].split())
+            self.assertIn("using a distributed cache voids any at-least-once guarantees", text)
+            self.assertIn("preserve message signatures even if the message fails to leave", text)
+            self.assertIn("an outage at the output sink followed by a restart", text)
+
     def test_failure_mode_result_map_at_reads_the_message_before_the_branch(self) -> None:
         """connect#2293 (failure-modes.md in rpcn-author and rpcn-test): in a
         `branch`'s `result_map`, `@status` reads the message as it was before
