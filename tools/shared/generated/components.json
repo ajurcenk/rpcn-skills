@@ -575,7 +575,7 @@
   },
   "floor": "4.100.0",
   "generated_by": "tools/gen_refs.py",
-  "pin": "4.120.0",
+  "pin": "4.122.0",
   "removed_since_floor": {
     "bloblang-functions": [],
     "bloblang-methods": [],
