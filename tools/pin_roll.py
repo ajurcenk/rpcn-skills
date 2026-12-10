@@ -22,7 +22,9 @@ Run weekly by .github/workflows/pin-roll.yml, or by hand. Steps:
      (tracked files restored, new files removed, the local branch deleted).
   5. Commit on a new `pin-roll/v<version>` branch, push it, and open a pull
      request whose body is the checklist of what the job cannot do (evals,
-     SOURCES.md proofs, tested-pin wording). It never merges.
+     SOURCES.md proofs, re-proving each fact in tools/shared/facts/ and
+     moving its "Applies to" upper end, tested-pin wording). It never
+     merges, and never edits a fact.
 
 `--dry-run` stops after step 3 and prints the plan (the new pins, the branch,
 the pull request's title and body); it fetches, writes and pushes nothing.
@@ -77,7 +79,11 @@ PIN_WORDING_FILES = (
     "tools/shared/rpcn_check/SCHEMA.md",
     "skills/rpcn-author/references/questions.md",
 )
-MAX_MENTIONS = 40
+# The facts files (globbed at run time) whose "Applies to" ranges name the pin;
+# outside-services.md is a list of components, not facts.
+FACTS_REL = "tools/shared/facts"
+FACTS_SKIP = ("outside-services.md",)
+MAX_MENTIONS = 80
 
 _TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
@@ -184,9 +190,15 @@ def roll_text(text: str, new: str) -> str:
     return "".join(lines)
 
 
+def wording_files(root: Path) -> list[str]:
+    """PIN_WORDING_FILES, then each tools/shared/facts/*.md but outside-services.md."""
+    facts = sorted(p.name for p in (root / FACTS_REL).glob("*.md") if p.name not in FACTS_SKIP)
+    return [*PIN_WORDING_FILES, *(f"{FACTS_REL}/{name}" for name in facts)]
+
+
 def pin_mentions(root: Path, old: str) -> list[str]:
     found = []
-    for rel in PIN_WORDING_FILES:
+    for rel in wording_files(root):
         path = root / rel
         if not path.is_file():
             continue
@@ -230,6 +242,8 @@ def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str
         f"- [ ] Re-prove the `SOURCES.md` rows that cite `v{old}` on `v{new}` (`RPCN_TEST_BINARIES=<{floor}>:<{new}> "
         "uv run --with pytest pytest tools/shared/rpcn_check/tests`), and change a row only when its proof passes. "
         "A fact that changed is reported, not papered over.",
+        f"- [ ] Re-prove each fact in `{FACTS_REL}/` on `v{new}` and move its 'Applies to' upper end to `{new}`; "
+        "CI fails until every fact reaches the pin.",
         f"- [ ] Update the tested-pin wording (`{old}` -> `{new}`) in `tools/shared/rpcn_check/SCHEMA.md` "
         "and `skills/rpcn-author/references/questions.md`, then `uv run tools/sync_shared.py`. "
         "Leave example values (header examples, test fixtures) alone.",

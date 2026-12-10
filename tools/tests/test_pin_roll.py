@@ -238,6 +238,58 @@ class DryRunTest(TreeCase):
         self.assertEqual(runner.calls, [])
 
 
+class FactsChecklistTest(TreeCase):
+    """The body asks to re-prove each fact and lists the facts lines naming the old pin (story 7)."""
+
+    ITEM = ("- [ ] Re-prove each fact in `tools/shared/facts/` on `v4.118.0` and move its "
+            "'Applies to' upper end to `4.118.0`; CI fails until every fact reaches the pin.")
+
+    def setUp(self) -> None:
+        super().setUp()
+        facts = self.root / "tools" / "shared" / "facts"
+        facts.mkdir()
+        (facts / "caches.md").write_text(
+            "# Caches\n\nFacts.\n\n### a\n- **Claim:** x.\n- **Applies to:** 4.100.0\u20134.117.0\n"
+            "- **Proof:** binary test: test_a\n- **Sources:** r\n")
+        # A list of components, not facts: never listed even when it names the pin.
+        (facts / "outside-services.md").write_text("# Outside services\n\nSee 4.117.0.\n\n- `redis` (cache)\n")
+
+    def assert_facts_body(self, body: str) -> None:
+        self.assertIn(self.ITEM, body)
+        lines = body.splitlines()
+        sources = lines.index("- [ ] Re-prove the `SOURCES.md` rows that cite `v4.117.0` on `v4.118.0` "
+                              "(`RPCN_TEST_BINARIES=<4.100.0>:<4.118.0> uv run --with pytest pytest "
+                              "tools/shared/rpcn_check/tests`), and change a row only when its proof passes. "
+                              "A fact that changed is reported, not papered over.")
+        self.assertEqual(lines[sources + 1], self.ITEM)  # right after the SOURCES.md item
+        self.assertIn("- [ ] Merge only when CI is green.", lines)
+        self.assertIn("- `tools/shared/facts/caches.md:7`", lines)
+        self.assertIn("- `SOURCES.md:1`", lines)
+        self.assertNotIn("outside-services.md", body)
+
+    def test_dry_run_body(self) -> None:
+        before = self.snapshot()
+        result, code, _ = self.roll(dry_run=True)
+        self.assertEqual((code, result["state"]), (0, "planned"), result)
+        self.assert_facts_body(result["body"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_real_run_body_and_facts_untouched(self) -> None:
+        facts = (self.root / "tools" / "shared" / "facts" / "caches.md").read_text()
+        result, code, _ = self.roll()
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assert_facts_body(result["body"])
+        self.assertEqual((self.root / "tools" / "shared" / "facts" / "caches.md").read_text(), facts)
+        self.assertFalse(any("facts" in f for f in result["files"]), result["files"])
+
+    def test_mentions_cap_keeps_a_real_sized_list(self) -> None:
+        self.assertEqual(pin_roll.MAX_MENTIONS, 80)
+        mentions = [f"tools/shared/facts/caches.md:{n}" for n in range(1, 60)]
+        body = pin_roll.pr_body("4.117.0", "4.118.0", "4.100.0", [], mentions)
+        self.assertIn("- `tools/shared/facts/caches.md:59`", body)
+        self.assertNotIn("more", body.split("Lines naming")[1])
+
+
 class NoNewerReleaseTest(TreeCase):
     def assertUntouched(self, reply: object) -> None:
         before = self.snapshot()

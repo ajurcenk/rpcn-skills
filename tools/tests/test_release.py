@@ -7,7 +7,7 @@
 Run: uv run tools/tests/test_release.py
 Each test builds a temporary git checkout with a bare `origin`, holding a
 minimal copy of this repo (plugin.json, the three skills, tools/shared/ with
-rpcn_check.py and the index, retired.toml, the clash list). git runs for
+rpcn_check.py, its test sources and the index, retired.toml, the clash list). git runs for
 real, with the user's global config ignored; `gh` is a fake that answers
 `gh run list` from the test's CI state. Nothing leaves the temporary folder.
 """
@@ -63,6 +63,12 @@ class Repo(unittest.TestCase):
         ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "tests")
         shutil.copytree(REPO_ROOT / "skills", self.root / "skills", ignore=ignore)
         shutil.copytree(REPO_ROOT / "tools" / "shared", self.root / "tools" / "shared", ignore=ignore)
+        # The facts rule reads the rpcn_check test names a Proof cites (story 7):
+        # copy the test sources, not their fixtures.
+        tests = self.root / "tools" / "shared" / "rpcn_check" / "tests"
+        tests.mkdir()
+        for src in (REPO_ROOT / "tools" / "shared" / "rpcn_check" / "tests").glob("*.py"):
+            shutil.copy2(src, tests / src.name)
         shutil.copytree(REPO_ROOT / ".claude-plugin", self.root / ".claude-plugin")
         for rel in ("retired.toml", "tools/clash-list.txt", ".gitignore"):
             shutil.copy2(REPO_ROOT / rel, self.root / rel)

@@ -77,9 +77,15 @@ Two more repo-level rules also go in the `repo` list:
                `# <Title>` line and a sentence, then entries, each a
                `### <id>` (kebab-case, unique across the facts files) whose
                bullets are exactly, in order, `- **Claim:**`,
-               `- **Applies to:**` (an X.Y.Z–X.Y.Z range, low first),
-               `- **Proof:**` and `- **Sources:**`. `##` headings may group
-               entries. The Proof is `binary test: <test name>`, or `source reading of
+               `- **Applies to:**` (an X.Y.Z–X.Y.Z range, low first, whose
+               upper end equals the index's `pin`, so a pin roll fails until
+               each fact is re-proved on the new pin), `- **Proof:**` and
+               `- **Sources:**`. `##` headings may group entries. The Proof
+               is `binary test: <test name>`, where the name is
+               `<Class>.<method>` for a class in
+               tools/shared/rpcn_check/tests/*.py that defines that method,
+               or a bare `<function>` some test file defines (read with
+               `ast`, not collected), or `source reading of
                `<component>`[, …]: <repo> <path>[, …]` with repo `connect`
                or `benthos`, where every component is listed in
                outside-services.md (AD-15). A facts file names no `rpcn-`
@@ -113,6 +119,7 @@ Run: uv run tools/validate_skills.py [--root <dir>]
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -803,9 +810,45 @@ def load_outside_services(root: Path, failures: list[dict]) -> set[str]:
     return names
 
 
-def check_fact_proof(where: str, proof: str, outside: set[str]) -> list[str]:
-    if FACT_BINARY_RE.match(proof):
-        return []
+RPCN_CHECK_TESTS = SHARED / "rpcn_check" / "tests"
+
+
+def load_test_names(root: Path) -> set[str]:
+    """Every test name in tools/shared/rpcn_check/tests/*.py, read from source.
+
+    Only names starting with `test`: each class's test methods as
+    `<Class>.<method>`, and every test function or method as its bare name,
+    so a helper or `setUp` proves nothing. A missing tests folder means no
+    test exists.
+    """
+    folder = root / RPCN_CHECK_TESTS
+    names: set[str] = set()
+    if not folder.is_dir():
+        return names
+    for path in sorted(folder.glob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=str(path))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if (isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and item.name.startswith("test")):
+                        names.add(f"{node.name}.{item.name}")
+            elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and node.name.startswith("test")):
+                names.add(node.name)
+    return names
+
+
+def check_fact_proof(where: str, proof: str, outside: set[str], tests: set[str]) -> list[str]:
+    b = FACT_BINARY_RE.match(proof)
+    if b:
+        if b.group(1) in tests:
+            return []
+        return [f"{where} has a 'Proof' naming binary test {b.group(1)!r}, which no test in "
+                f"{RPCN_CHECK_TESTS.as_posix()}/ defines"]
     m = FACT_SOURCE_RE.match(proof)
     if not m:
         return [f"{where} has a 'Proof' that is neither 'binary test: <test name>' nor "
@@ -830,9 +873,9 @@ def has_fact_entry(text: str) -> bool:
 CITATION_RE = re.compile(r"\(`([A-Za-z0-9_.-]+\.md)`,\s+`([a-z0-9-]+)`\)")
 
 
-def check_facts(root: Path) -> list[dict]:
+def check_facts(root: Path, pin: str) -> list[dict]:
     """The facts files' shape, where facts may live, and the skills' citations."""
-    failures = check_facts_files(root)
+    failures = check_facts_files(root, pin)
 
     def fail(message: str) -> None:
         failures.append({"rule": "facts", "message": message})
@@ -876,13 +919,17 @@ def check_facts(root: Path) -> list[dict]:
     return failures
 
 
-def check_facts_files(root: Path) -> list[dict]:
-    """Each tools/shared/facts/<topic>.md has the AD-11 facts-only shape."""
+def check_facts_files(root: Path, pin: str) -> list[dict]:
+    """Each tools/shared/facts/<topic>.md has the AD-11 facts-only shape.
+
+    Each range's upper end must equal `pin`, the index's.
+    """
     folder = root / FACTS
     if not folder.is_dir():
         return []
     failures: list[dict] = []
     outside = load_outside_services(root, failures)
+    tests = load_test_names(root)
     seen: dict[str, str] = {}
     for path in sorted(folder.glob("*.md")):
         if path.name == OUTSIDE_SERVICES:
@@ -937,7 +984,11 @@ def check_facts_files(root: Path) -> list[dict]:
             if not r or tuple(map(int, r.groups()[:3])) > tuple(map(int, r.groups()[3:])):
                 fail(f"{at} has an 'Applies to' that is not an X.Y.Z\u2013X.Y.Z range: "
                      f"{values['Applies to']!r}")
-            for message in check_fact_proof(at, values["Proof"], outside):
+            elif ".".join(r.groups()[3:]) != pin:
+                upper = ".".join(r.groups()[3:])
+                fail(f"{at} has an 'Applies to' upper end {upper}, but the index pin is {pin}: "
+                     f"re-prove the fact on {pin} and move its upper end to {pin}")
+            for message in check_fact_proof(at, values["Proof"], outside, tests):
                 fail(message)
     return failures
 
@@ -1033,7 +1084,7 @@ def run(root: Path) -> tuple[dict, int]:
     names = {p.name for p in skill_dirs}
     reports = [check_skill(p, clash, retired, names, blocked, stamps) for p in skill_dirs]
     evals = check_eval_prompts(root, blocked)
-    repo = check_rpcn_check(root, stamps) + check_shared_folders(root) + check_facts(root)
+    repo = check_rpcn_check(root, stamps) + check_shared_folders(root) + check_facts(root, stamps.pin)
     failed = any(r.errors for r in reports) or bool(evals) or bool(repo)
     result = {
         "ok": not failed, "skills": [r.as_dict() for r in reports], "evals": evals,

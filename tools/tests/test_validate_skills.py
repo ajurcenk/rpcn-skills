@@ -935,6 +935,30 @@ Components that need a broker, database or cloud store.
 - `redis` (cache)
 """
 
+# The rpcn_check tests a facts Proof may cite, as the validator reads them.
+RPCN_CHECK_TESTS = """\
+import unittest
+
+
+class RealBinaryCommandsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        pass
+
+    def run_pipeline(self) -> None:
+        pass
+
+    def test_fact_dedupe_cache_lru(self) -> None:
+        pass
+
+
+def helper() -> None:
+    pass
+
+
+def test_module_level() -> None:
+    pass
+"""
+
 
 class FactsRule(TreeCase):
     """The `facts` and `shared-folders` repo rules (epic 4 R8, story 4.10)."""
@@ -945,6 +969,9 @@ class FactsRule(TreeCase):
         self.facts_dir.mkdir()
         self.facts.write_text(FACTS)
         (self.facts_dir / "outside-services.md").write_text(OUTSIDE)
+        self.tests_dir = self.root / "tools" / "shared" / "rpcn_check" / "tests"
+        self.tests_dir.mkdir()
+        (self.tests_dir / "test_rpcn_check.py").write_text(RPCN_CHECK_TESTS)
 
     @property
     def facts(self) -> Path:
@@ -991,6 +1018,63 @@ class FactsRule(TreeCase):
                 self.facts.write_text(FACTS.replace("4.100.0\u20134.120.0", bad, 1))
                 self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
                                        "'Applies to'")
+
+    def set_pin(self, pin: str) -> None:
+        self.components_path.write_text(json.dumps({**COMPONENTS, "pin": pin}))
+
+    def facts_errors(self, out: dict) -> list[str]:
+        return [e["message"] for e in out["repo"] if e["rule"] == "facts"]
+
+    def test_range_behind_the_pin(self) -> None:
+        self.set_pin("4.121.0")
+        hits = self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
+                                      "4.120.0", "4.121.0")
+        self.assertEqual(len(hits), 2, hits)  # both entries stop at 4.120.0
+        self.assertTrue(any("'dedupe-redpanda-lets-repeats-through'" in e["message"] for e in hits), hits)
+
+    def test_range_past_the_pin(self) -> None:
+        self.set_pin("4.121.0")
+        self.facts.write_text(FACTS.replace("4.100.0\u20134.120.0", "4.100.0\u20134.121.0", 1)
+                              .replace("4.100.0\u20134.120.0", "4.100.0\u20134.122.0", 1))
+        code, out = self.validate()
+        self.assertEqual(code, 1, out)
+        [msg] = self.facts_errors(out)
+        self.assertIn("'dedupe-redpanda-lets-repeats-through'", msg)
+        self.assertIn("4.122.0", msg)
+        self.assertIn("4.121.0", msg)
+
+    def test_malformed_range_has_no_pin_error(self) -> None:
+        for bad in ("4.100\u20134.120.0", "4.120.0\u20134.100.0", "4.100.0-4.121.0"):
+            with self.subTest(applies_to=bad):
+                self.facts.write_text(FACTS.replace("4.100.0\u20134.120.0", bad, 1))
+                code, out = self.validate()
+                self.assertEqual(code, 1, out)
+                [msg] = self.facts_errors(out)
+                self.assertIn("is not an X.Y.Z", msg)
+                self.assertNotIn("index pin", msg)
+
+    def test_proof_test_missing(self) -> None:
+        for name in ("RealBinaryCommandsTest.test_gone", "OtherTest.test_fact_dedupe_cache_lru",
+                     "test_gone", "RealBinaryCommandsTest",
+                     "RealBinaryCommandsTest.setUp", "RealBinaryCommandsTest.run_pipeline",
+                     "setUp", "helper"):
+            with self.subTest(test=name):
+                self.facts.write_text(FACTS.replace("RealBinaryCommandsTest.test_fact_dedupe_cache_lru", name, 1))
+                self.assert_repo_error("facts", "tools/shared/facts/caches.md", "'dedupe-lru-drops-repeats'",
+                                       f"binary test {name!r}", "tools/shared/rpcn_check/tests/")
+
+    def test_undotted_test_name(self) -> None:
+        for name in ("test_fact_dedupe_cache_lru", "test_module_level"):
+            with self.subTest(test=name):
+                self.facts.write_text(FACTS.replace("RealBinaryCommandsTest.test_fact_dedupe_cache_lru", name, 1))
+                code, out = self.validate()
+                self.assertEqual(code, 0, out)
+
+    def test_no_tests_folder_means_no_test(self) -> None:
+        (self.tests_dir / "test_rpcn_check.py").unlink()
+        self.tests_dir.rmdir()
+        self.assert_repo_error("facts", "'dedupe-lru-drops-repeats'",
+                               "binary test 'RealBinaryCommandsTest.test_fact_dedupe_cache_lru'")
 
     def test_duplicate_id(self) -> None:
         entry = "## More\n\n### dedupe-lru-drops-repeats" + FACTS.split("### dedupe-lru-drops-repeats")[1].split("## Lets")[0]
