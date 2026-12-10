@@ -3,7 +3,7 @@ title: 'Shared facts follow the AD-11 shape, and only outside-service facts are 
 type: 'refactor'
 ticket: '10'
 created: '2026-12-05'
-status: 'built'
+status: done
 baseline_revision: '0793cc7565a2f71091c42605bfca6ed20dc698c6'
 route: 'full'
 route_source: 'auto'

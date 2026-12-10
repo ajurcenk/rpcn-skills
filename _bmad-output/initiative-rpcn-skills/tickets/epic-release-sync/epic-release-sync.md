@@ -9,6 +9,7 @@ companions: [_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/archit
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Release sync, versioning and failure modes
@@ -67,3 +68,9 @@ Developers can trust that the skills match the current RPCN release and know rea
 - Decision (2026-11-28, user): nine stories, with story 1 (`gen_refs` and `REFS_VERSION`) as the tracer and the weekly job next as the least certain. Records are grouped: story 1 alone, stories 4 and 5 together, stories 8 and 9 together. Stories 2, 3, 6 and 7 change only `tools/` and CI, so they need no record of their own.
 - AD-11's deprecated-component scan must not flag the plain phrase "Kafka Connect" in two trigger negatives, or must exempt them: `evals/rpcn-test__miss_kafka_connect/prompt.md` (deferred from story 1.7) and `evals/rpcn-author__miss_kafka_connect/prompt.md` (deferred from story 2.4). Both are in `_bmad-output/initiative-rpcn-skills/deferred-work.md`; the second was handed here by epic 2's refactor sweep (2026-11-20).
 - Decision (2026-12-05, user): a new story 10, "Shared facts follow the AD-11 shape", brings the 2026-12-05 cache work in line with AD-11 and AD-15 (R8). It goes after story 8, and the sweep (story 9) also waits on it. Folding it into the sweep was declined: the sweep stays cleanup-only. Stories 8, 10 and 9 share one eval record.
+- Decision (2026-12-10, user): epic 4 is done. All 10 stories are done, and the retrospective (`epic-release-sync-retrospective.md`, verdict accepted-with-open-items) checked R1–R8 and Done when against the evidence. Its open items are tracked outside this epic:
+  - A1, the next story, before the pin roll: a pin roll fails CI until every fact's "Applies to" range reaches the newest pin, and a `binary test:` Proof names a test that exists. The user decides whether it is standalone or goes in epic 9.
+  - A2: close PR #3 (4.121.0) and roll to 4.122.0 from the current `main`, after A1.
+  - A3: gitignore `evals/results/*.failed-*.json`.
+  - A4 (proposed): the architect reconciles AD-12's Stamp rule with `release.py`, and adds `change@1` to AD-6.
+  - A5 (proposed): a backlog story for the category-aware deprecated scan, the pin-roll lifecycle and a shared tools helper.

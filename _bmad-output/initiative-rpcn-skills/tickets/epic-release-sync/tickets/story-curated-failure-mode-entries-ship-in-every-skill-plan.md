@@ -3,7 +3,7 @@ title: 'Curated failure-mode entries ship in every skill'
 type: 'feature'
 ticket: '8'
 created: '2026-12-04'
-status: 'built'
+status: done
 baseline_revision: '037e953af7dd37e44ccdfca555ba3838d6d51f63'
 route: 'full'
 route_source: 'auto'
