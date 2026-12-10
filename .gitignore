@@ -19,3 +19,6 @@ __pycache__/
 # claude plugin eval output: its timestamped folders only. The eval-record files
 # evals/results/<date>-<skills-hash>.json (AD-14) are committed.
 evals/results/*/
+
+# Failed eval attempts stay local (epic 4 retro, A3)
+evals/results/*.failed-*.json
