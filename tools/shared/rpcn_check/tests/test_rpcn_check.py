@@ -3403,6 +3403,32 @@ class RealBinaryCommandsTest(unittest.TestCase):
             for args in (("lint", "res_flag.yaml"), ("lint", "-r", "res_flag.resources.yaml", "res_flag.yaml")):
                 self.assertEqual(call(b, *args).returncode, 0, args)
 
+    def test_fact_lint_reads_an_unset_env_var_as_empty(self) -> None:
+        """pipeline-files.md (Env vars): `rpcn_check lint` (which passes
+        `--skip-env-var-check`) reads an unset `${NAME}` as empty. On a field
+        lint requires, a `redpanda` input's `consumer_group`, that fails
+        lint; `${NAME:default}` lints clean. A bare unset var on a field lint
+        doesn't require (a SASL password) lints clean, so a secret can stay
+        `${NAME}`. `self.check` passes only PATH, HOME and RPCN_BINARY, so
+        no RPCN_TEST_* var is set."""
+        head = "input:\n  redpanda:\n    seed_brokers: [ localhost:9092 ]\n    topics: [ signups ]\n"
+        (self.tmp / "bare.yaml").write_text(head + "    consumer_group: ${RPCN_TEST_CG}\noutput:\n  drop: {}\n")
+        (self.tmp / "dflt.yaml").write_text(
+            head + "    consumer_group: ${RPCN_TEST_CG:signups}\noutput:\n  drop: {}\n")
+        (self.tmp / "secret.yaml").write_text(
+            head + "    consumer_group: signups\n"
+            "    sasl:\n      - mechanism: SCRAM-SHA-256\n"
+            "        username: ${RPCN_TEST_USER}\n        password: ${RPCN_TEST_PASSWORD}\n"
+            "output:\n  drop: {}\n")
+        for b in self.each():
+            code, out = self.check(b, "lint", "bare.yaml", cwd=self.tmp)
+            self.assertEqual(code, 1, out)
+            self.assertEqual([e["message"] for e in out["errors"]],
+                             ["a consumer group is mandatory when not using explicit topic partitions"])
+            for name in ("dflt.yaml", "secret.yaml"):
+                code, out = self.check(b, "lint", name, cwd=self.tmp)
+                self.assertEqual(code, 0, (name, out))
+
     def test_fact_dedupe_description_warns_at_least_once(self) -> None:
         """The `dedupe` processor's description, as the binary reports it, warns
         that a distributed cache voids at-least-once delivery: it keeps a key
