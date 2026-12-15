@@ -3,7 +3,7 @@ title: 'rpcn-author writes a pipeline that lints clean with no env vars set'
 type: 'bugfix'
 ticket: '8'
 created: '2026-12-15'
-status: 'built'
+status: done
 baseline_revision: 'b0531994867d1f7efe0b1f1d5cb8a082af5d59fb'
 route: 'full'
 route_source: 'auto'

@@ -3,7 +3,7 @@ title: 'A pin roll fails CI until the shared facts are proved on the new pin'
 type: 'feature'
 ticket: '7'
 created: '2026-12-10'
-status: 'built'
+status: done
 baseline_revision: '26c253ce45b2e7463a3ce1553008cb2648d52b6c'
 route: 'full'
 route_source: 'auto'
