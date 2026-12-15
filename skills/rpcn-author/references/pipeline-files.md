@@ -89,6 +89,18 @@ samples. A mapping of 3 lines or less, such as `root = this`, stays inline.
 - Every secret, password, token, address or URL that differs per
   environment is `${NAME}` in the YAML, never an inline value. Use
   `${NAME:default}` only for a non-secret default.
+- Lint reads an unset var as empty. On a field lint needs, such as a
+  `redpanda` input's `consumer_group`, write `${NAME:default}` with a
+  non-secret default, such as `${CONSUMER_GROUP:signups}`, even when the
+  design note shows a bare `${NAME}`. Use an inline value only for a value
+  that is the same in every environment. Only a field lint fails on gets a
+  default: an address lint accepts empty stays `${NAME}`, as above. A
+  secret, password or token never gets a default: it
+  stays `${NAME}`. If such a field is one lint needs, keep `${NAME}` and
+  ask in Step 5's round (headless: stop, `blocked`, question in
+  `open_questions`).
+- Lint the file as it stands: never pass `--env-file`, and never write an
+  env file or set env values to make lint pass.
 - Names are upper snake case, such as `REDIS_URL`.
 - List every name in `<dir>/.env.example`, one `NAME=` line each with no
   value, under a `#` comment saying what it is:
