@@ -148,10 +148,12 @@ class Prepare(Repo):
         self.assertEqual(json.loads((self.root / release.PLUGIN_JSON_REL).read_text())["version"], "0.2.0")
         for rel in [release.RPCN_CHECK_REL, *COPIES]:
             self.assertIn('PLUGIN_VERSION = "0.2.0"\n', (self.root / rel).read_text())
+        # gen_refs' stamp is the index's pin, and prepare leaves it untouched.
+        pin = json.loads((self.root / "tools/shared/generated/components.json").read_text())["pin"]
         for rel in SKILL_MDS:
             text = (self.root / rel).read_text()
             self.assertIn('  plugin-version: "0.2.0"\n', text)
-            self.assertIn('  rpcn-refs-version: "4.120.0"\n', text)  # gen_refs' stamp untouched
+            self.assertIn(f'  rpcn-refs-version: "{pin}"\n', text)
         # Byte-preserving: exactly one line differs in each stamped file.
         after = self.snapshot()
         for rel in STAMPED:
