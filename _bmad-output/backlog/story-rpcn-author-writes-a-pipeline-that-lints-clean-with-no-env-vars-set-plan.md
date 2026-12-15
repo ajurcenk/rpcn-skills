@@ -104,6 +104,8 @@ context: []
   - A new check confirms `pipes/.env.example` contains `CONSUMER_GROUP=`.
   - The shape test runs `rs.check_file` on temp run folders.
 
+- Record fix (2026-12-15): the 4.123.0 record (stopped after 73 runs, $32.63) failed run 2 of `rpcn-author__write_resources_yml`, which wrote `${REDIS_URL:redis://localhost:6379}`. Review fix 1's sentence "a per-environment address gets `${NAME:default}`" read as applying to every address, which breaks the frozen Always rule. It now says only a field lint fails on gets a default, and an address lint accepts empty stays `${NAME}`. Smoke: the six env-var scenarios passed 3/3 on 4.123.0.
+
 ## Plan Change Log
 
 ## Review Triage Log

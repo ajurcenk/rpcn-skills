@@ -93,8 +93,9 @@ samples. A mapping of 3 lines or less, such as `root = this`, stays inline.
   `redpanda` input's `consumer_group`, write `${NAME:default}` with a
   non-secret default, such as `${CONSUMER_GROUP:signups}`, even when the
   design note shows a bare `${NAME}`. Use an inline value only for a value
-  that is the same in every environment; a per-environment address gets
-  `${NAME:default}`. A secret, password or token never gets a default: it
+  that is the same in every environment. Only a field lint fails on gets a
+  default: an address lint accepts empty stays `${NAME}`, as above. A
+  secret, password or token never gets a default: it
   stays `${NAME}`. If such a field is one lint needs, keep `${NAME}` and
   ask in Step 5's round (headless: stop, `blocked`, question in
   `open_questions`).
