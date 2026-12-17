@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = []
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
 """Propose a pin roll when Redpanda Connect publishes a newer release (AD-14, R5).
 
@@ -11,20 +11,33 @@ Run weekly by .github/workflows/pin-roll.yml, or by hand. Steps:
      (`v4.118.0-rc1`) never count. Sends GITHUB_TOKEN as a header when set.
   2. When it is not newer than the newest pin (the last line of
      tools/rpcn_versions.txt), print "up to date" and exit 0.
-  3. When a `pin-roll/v<version>` branch or an open pull request for it is
-     already there, say so and exit 0.
+  3. When an open pull request for the `pin-roll/v<version>` branch is
+     already there, say so and exit 0. When the branch is on origin with no
+     open pull request (it was closed unmerged), fail with state
+     `stale-branch`: the maintainer deletes the branch or reopens its pull
+     request. The job never deletes a branch, which may hold their commits.
   4. Refuse unless the tracked tree is clean, HEAD is the base branch (main),
      and it equals origin/<base> after a `git fetch`. Then fetch and check the new binary (tools/fetch_rpcn.py), replace the newest
      pin in tools/rpcn_versions.txt (the floor, the first line, never
      changes), and run tools/gen_refs.py (index, REFS_VERSION, the SKILL.md
      rpcn-refs-version stamps, skills sync); every file it writes is committed.
      A failure from here until the push puts the tree back as it was found
-     (tracked files restored, new files removed, the local branch deleted).
-  5. Commit on a new `pin-roll/v<version>` branch, push it, and open a pull
+     (tracked files restored, the local branch deleted, and every untracked
+     file that was not there before gen_refs ran removed).
+  5. Run tools/validate_skills.py on the rolled tree, in-process. Its result
+     goes in the pull request body as information only and never changes
+     the exit code: a fresh roll fails the facts' "Applies to" ranges until
+     the maintainer re-proves them.
+  6. Commit on a new `pin-roll/v<version>` branch, push it, and open a pull
      request whose body is the checklist of what the job cannot do (evals,
      SOURCES.md proofs, re-proving each fact in tools/shared/facts/ and
-     moving its "Applies to" upper end, tested-pin wording). It never
-     merges, and never edits a fact.
+     moving its "Applies to" upper end, tested-pin wording, the local test
+     project's checks) and the validator's result. It never merges, and
+     never edits a fact.
+  7. Close each open pull request whose head is exactly `pin-roll/v<X.Y.Z>`
+     with X.Y.Z older than the new version, with a comment naming the new
+     one. Its branch is kept. A refused close is reported in `message` and
+     `errors`; the exit code stays 0 and the new pull request stays open.
 
 `--dry-run` stops after step 3 and prints the plan (the new pins, the branch,
 the pull request's title and body); it fetches, writes and pushes nothing.
@@ -32,16 +45,21 @@ the pull request's title and body); it fetches, writes and pushes nothing.
 The release query, the fetch, gen_refs and every git and `gh` call go through
 seams (`run`'s keyword arguments) so tests replace them with fakes.
 
-Exit 0: up to date, already proposed, planned (dry run) or proposed.
-Exit 1: anything failed: the query, the fetch or check, gen_refs, git, or
-`gh pr create` (then the branch stays pushed, and the message names the
-repository setting that lets Actions open pull requests).
+Exit 0: up to date, already proposed, planned (dry run) or proposed (even
+when the validator found errors or an older roll could not be closed).
+Exit 1: a stale branch (state `stale-branch`), or anything failed: the query,
+the fetch or check, gen_refs, git, or `gh pr create` (then the branch stays
+pushed, and the message names the repository setting that lets Actions open
+pull requests).
 
 Prints one JSON object:
-  {"ok": bool, "state": "up-to-date"|"already-proposed"|"planned"|"proposed"|"failed",
+  {"ok": bool,
+   "state": "up-to-date"|"already-proposed"|"stale-branch"|"planned"|"proposed"|"failed",
    "message": str, "pins": [str], "release": str|null, "branch": str|null,
    "new_pins": [str]|null, "files": [str], "pr_url": str|null,
-   "title": str|null, "body": str|null, "errors": [str]}
+   "title": str|null, "body": str|null,
+   "validator": {"ran": bool, "errors": [str], "reason": str}|null,
+   "superseded": [int], "errors": [str]}
 
 Run: uv run tools/pin_roll.py [--dry-run] [--base main]
 """
@@ -84,6 +102,9 @@ PIN_WORDING_FILES = (
 FACTS_REL = "tools/shared/facts"
 FACTS_SKIP = ("outside-services.md",)
 MAX_MENTIONS = 80
+MAX_VALIDATOR_ERRORS = 80
+# The sibling project that runs the end-to-end scenarios (AD-13).
+TEST_PROJECT = "../rpcn-test-skills"
 
 _TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
@@ -129,6 +150,13 @@ def fetch_binary(version: str) -> Path:
 
 def regenerate(root: Path) -> tuple[dict, int]:
     return gen_refs.run(root, False)
+
+
+def validate_tree(root: Path) -> tuple[dict, int]:
+    """tools/validate_skills.py's run(), in-process. Imported here so a missing
+    dependency is reported in the pull request body instead of stopping the job."""
+    import validate_skills
+    return validate_skills.run(root)
 
 
 def make_runner(root: Path) -> Runner:
@@ -212,8 +240,47 @@ def pr_title(new: str) -> str:
     return f"Roll the newest pin to RPCN {new}"
 
 
+def validator_summary(report: dict, code: int) -> dict:
+    """{"ran", "errors", "reason"} from validate_skills.run's result.
+
+    Exit 2 means the validator could not run; its setup errors are the reason.
+    """
+    if code == 2 or report.get("errors"):
+        return {"ran": False, "errors": [],
+                "reason": "; ".join(str(e) for e in report.get("errors", [])) or f"exit {code}"}
+    errors = []
+    for skill in report.get("skills", []):
+        for e in skill.get("errors", []):
+            errors.append(f"{skill.get('skill')}: [{e.get('rule')}] {e.get('message')}")
+    for where in ("evals", "repo"):
+        for e in report.get(where, []):
+            errors.append(f"{where}: [{e.get('rule')}] {e.get('message')}")
+    if code != 0 and not errors:
+        errors.append(f"the validator exited {code} with no error listed")
+    return {"ran": True, "errors": errors, "reason": ""}
+
+
+def validator_section(validation: dict) -> list[str]:
+    lines = ["", "## Validator on the rolled tree", "",
+             "Information only: the job's result does not depend on it. After a roll, each fact's "
+             "'Applies to' range fails until it is re-proved and moved (see the checklist).", ""]
+    if not validation["ran"]:
+        lines.append(f"`tools/validate_skills.py` could not run on the rolled tree: {validation['reason']}")
+        return lines
+    errors = validation["errors"]
+    if not errors:
+        lines.append("`tools/validate_skills.py` passed on the rolled tree.")
+        return lines
+    shown = errors[:MAX_VALIDATOR_ERRORS]
+    lines += [f"`tools/validate_skills.py` found {len(errors)} error(s) on the rolled tree:", ""]
+    lines += [f"- {e}" for e in shown]
+    if len(errors) > len(shown):
+        lines.append(f"- ... and {len(errors) - len(shown)} more")
+    return lines
+
+
 def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str],
-            dry_run: bool = False) -> str:
+            dry_run: bool = False, validation: dict | None = None) -> str:
     if dry_run:
         did = (f"Dry run: nothing has happened yet. The job would replace `{old}` with `{new}` in "
                f"`{VERSIONS_REL}` (the floor `{floor}` stays), fetch and check the binary, and run "
@@ -247,6 +314,9 @@ def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str
         f"- [ ] Update the tested-pin wording (`{old}` -> `{new}`) in `tools/shared/rpcn_check/SCHEMA.md` "
         "and `skills/rpcn-author/references/questions.md`, then `uv run tools/sync_shared.py`. "
         "Leave example values (header examples, test fixtures) alone.",
+        f"- [ ] Update the local test project's checks that name `v{old}` or `{old}` "
+        f"(`{TEST_PROJECT}`, such as the `newer_binary` scenarios) to `{new}`, then run its tests "
+        "(`uv run tests/test_run_scenarios.py`) before the eval record.",
         "- [ ] Merge only when CI is green.",
     ]
     if mentions:
@@ -255,6 +325,8 @@ def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str
         lines += [f"- `{m}`" for m in shown]
         if len(mentions) > len(shown):
             lines.append(f"- ... and {len(mentions) - len(shown)} more")
+    if validation is not None:
+        lines += validator_section(validation)
     return "\n".join(lines) + "\n"
 
 
@@ -267,22 +339,80 @@ def _git_ok(runner: Runner, args: list[str], what: str) -> Proc:
     return p
 
 
-def already_proposed(runner: Runner, branch: str) -> str | None:
-    """A reason string when the branch or an open pull request for it exists."""
+def _json_list(p: Proc, what: str) -> list:
+    try:
+        data = json.loads(p.stdout or "[]")
+    except json.JSONDecodeError as exc:
+        raise RollError(f"{what} printed invalid JSON: {exc}") from exc
+    if not isinstance(data, list):
+        raise RollError(f"{what} printed JSON that is not a list")
+    return data
+
+
+def existing_proposal(runner: Runner, branch: str) -> tuple[str, str] | None:
+    """("already-proposed", reason) when an open pull request for the branch exists,
+    ("stale-branch", reason) when only the branch is on origin, else None. Read-only."""
     p = _git_ok(runner, ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"],
                 "git ls-remote")
-    if p.stdout.strip():
-        return f"branch {branch} already exists on origin"
+    branch_exists = bool(p.stdout.strip())
     p = _git_ok(runner, ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number,url"],
                 "gh pr list")
-    try:
-        prs = json.loads(p.stdout or "[]")
-    except json.JSONDecodeError as exc:
-        raise RollError(f"gh pr list printed invalid JSON: {exc}") from exc
-    if isinstance(prs, list) and prs:
+    prs = _json_list(p, "gh pr list")
+    if prs:
         first = prs[0] if isinstance(prs[0], dict) else {}
-        return f"an open pull request for {branch} already exists ({first.get('url', 'see gh pr list')})"
+        return ("already-proposed",
+                f"an open pull request for {branch} already exists ({first.get('url', 'see gh pr list')})")
+    if branch_exists:
+        return ("stale-branch",
+                f"branch {branch} is on origin with no open pull request (closed unmerged?). "
+                f"Delete it (`git push origin --delete {branch}`) or reopen its pull request, then re-run; "
+                "the job never deletes a branch, which may hold maintainer commits. Nothing pushed or closed")
     return None
+
+
+def older_rolls(prs: list, new: str) -> list[dict]:
+    """The open pull requests whose head is exactly `pin-roll/v<X.Y.Z>`, X.Y.Z older than new,
+    on this repository: a fork's branch of the same name (`isCrossRepository` not false) is skipped."""
+    found = []
+    for pr in prs:
+        if not isinstance(pr, dict) or pr.get("isCrossRepository") is not False:
+            continue
+        head = pr.get("headRefName")
+        if not isinstance(head, str) or not head.startswith(BRANCH_PREFIX):
+            continue
+        try:
+            older = vkey(head[len(BRANCH_PREFIX):]) < vkey(new)
+        except RollError:
+            continue
+        if older and isinstance(pr.get("number"), int) and not isinstance(pr.get("number"), bool):
+            found.append(pr)
+    return found
+
+
+def supersede(runner: Runner, new: str, url: str | None, branch: str) -> tuple[list[int], list[str]]:
+    """Close older open rolls with a comment naming the new one; never delete a branch.
+
+    Returns (closed numbers, problems). Problems never fail the job."""
+    p = runner(["gh", "pr", "list", "--state", "open", "--limit", "200",
+                "--json", "number,headRefName,url,isCrossRepository"])
+    if p.returncode != 0:
+        return [], [f"gh pr list (older rolls) failed (exit {p.returncode}): "
+                    f"{(p.stderr or p.stdout).strip()[-200:]}; no older roll closed"]
+    try:
+        prs = _json_list(p, "gh pr list (older rolls)")
+    except RollError as exc:
+        return [], [f"{exc}; no older roll closed"]
+    closed, problems = [], []
+    comment = f"Superseded by {url or branch} (v{new})."
+    for pr in older_rolls(prs, new):
+        n = pr["number"]
+        c = runner(["gh", "pr", "close", str(n), "--comment", comment])
+        if c.returncode != 0:
+            problems.append(f"gh pr close {n} ({pr.get('headRefName')}) was refused (exit {c.returncode}): "
+                            f"{(c.stderr or c.stdout).strip()[-200:]}; close it by hand")
+        else:
+            closed.append(n)
+    return closed, problems
 
 
 def run(
@@ -293,6 +423,7 @@ def run(
     query: Callable[[], object] | None = None,
     fetcher: Callable[[str], Path] = fetch_binary,
     regen: Callable[[Path], tuple[dict, int]] = regenerate,
+    validator: Callable[[Path], tuple[dict, int]] = validate_tree,
     runner: Runner | None = None,
 ) -> tuple[dict, int]:
     if query is None:
@@ -303,7 +434,7 @@ def run(
     result: dict = {
         "ok": False, "state": "failed", "message": "", "pins": [], "release": None,
         "branch": None, "new_pins": None, "files": [], "pr_url": None,
-        "title": None, "body": None, "errors": [],
+        "title": None, "body": None, "validator": None, "superseded": [], "errors": [],
     }
 
     def fail(msg: str) -> tuple[dict, int]:
@@ -336,12 +467,18 @@ def run(
         new_text = roll_text(original, new)
         result["new_pins"] = [ln.split("#", 1)[0].strip() for ln in new_text.splitlines()
                               if ln.split("#", 1)[0].strip()]
-        reason = already_proposed(runner, branch)
+        existing = existing_proposal(runner, branch)
     except RollError as exc:
         return fail(str(exc))
-    if reason:
-        result.update(ok=True, state="already-proposed", message=f"already proposed: {reason}; nothing pushed")
+    if existing and existing[0] == "already-proposed":
+        result.update(ok=True, state="already-proposed",
+                      message=f"already proposed: {existing[1]}; nothing pushed")
         return result, 0
+    if existing:
+        msg = f"stale branch: {existing[1]}"
+        result.update(ok=False, state="stale-branch", message=msg)
+        result["errors"].append(msg)
+        return result, 1
 
     title = pr_title(new)
     result["title"] = title
@@ -376,21 +513,44 @@ def run(
     except (OSError, tarfile.TarError, fetch_rpcn.FetchError) as exc:
         return fail(f"fetch or check of {new} failed: {exc}; nothing changed, no branch pushed")
 
+    def untracked() -> set[str]:
+        p = _git_ok(runner, ["git", "ls-files", "-z", "--others", "--exclude-standard"], "git ls-files")
+        return {f for f in p.stdout.split("\0") if f}
+
+    # The untracked files before gen_refs runs: a failure removes only the new ones.
+    try:
+        before_untracked = untracked()
+    except RollError as exc:
+        return fail(f"{exc}; nothing changed, no branch pushed")
+
     def restore(written: list[str], on_branch: bool) -> str:
-        """Put the tree back as it was found (it was clean); a note on what failed, or ''."""
+        """Put the tree back as it was found (it was clean); a note on what was removed or failed."""
         notes = []
-        steps = [["git", "checkout", "-f", base]] if on_branch else [["git", "checkout", "--", "."]]
-        if written:
-            steps.append(["git", "clean", "-f", "--", *written])  # only the untracked ones go
-        if on_branch:
-            steps.append(["git", "branch", "-D", branch])
-        for args in steps:
+
+        def step(args: list[str]) -> bool:
             p = runner(args)
             if p.returncode != 0:
                 notes.append(f"`{' '.join(args)}` failed: {(p.stderr or p.stdout).strip()[-200:]}")
+            return p.returncode == 0
+
+        step(["git", "checkout", "-f", base] if on_branch else ["git", "checkout", "--", "."])
+        try:
+            new_files = sorted(untracked() - before_untracked)
+        except RollError as exc:
+            notes.append(str(exc))
+            new_files = []
+        # Only files that were not untracked before the run go: a pre-existing
+        # untracked file gen_refs overwrote is the maintainer's, and stays.
+        targets = sorted((set(new_files) | set(written)) - before_untracked)
+        cleaned = step(["git", "clean", "-f", "--", *targets]) if targets else True
+        if on_branch:
+            step(["git", "branch", "-D", branch])
         if versions_path.read_text(encoding="utf-8") != original:
             versions_path.write_text(original, encoding="utf-8")
-        return f" Cleanup incomplete: {'; '.join(notes)}." if notes else " The tree was restored."
+        removed = f" Removed the new files: {', '.join(new_files)}." if new_files and cleaned else ""
+        if notes:
+            return f" Cleanup incomplete: {'; '.join(notes)}.{removed}"
+        return f" The tree was restored.{removed}"
 
     gen: dict = {}
     try:
@@ -406,7 +566,13 @@ def run(
 
     files = [VERSIONS_REL] + written
     result["files"] = files
-    body = pr_body(old, new, floor, files, pin_mentions(root, old))
+    try:
+        report, vcode = validator(root)
+        validation = validator_summary(report, vcode)
+    except Exception as exc:  # information only: a crash is reported, never fatal
+        validation = {"ran": False, "errors": [], "reason": f"{type(exc).__name__}: {exc}"}
+    result["validator"] = validation
+    body = pr_body(old, new, floor, files, pin_mentions(root, old), validation=validation)
     result["body"] = body
 
     try:
@@ -431,8 +597,15 @@ def run(
             f"request by hand (`gh pr create --head {branch}`), or delete the branch and re-run."
         )
     url = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else None
-    result.update(ok=True, state="proposed", pr_url=url,
-                  message=f"proposed: {old} -> {new} on {branch}" + (f", {url}" if url else ""))
+    message = f"proposed: {old} -> {new} on {branch}" + (f", {url}" if url else "")
+    closed, problems = supersede(runner, new, url, branch)
+    result["superseded"] = closed
+    if closed:
+        message += f"; closed the older roll(s) {', '.join(f'#{n}' for n in closed)} (branches kept)"
+    if problems:
+        result["errors"].extend(problems)
+        message += "; " + "; ".join(problems)
+    result.update(ok=True, state="proposed", pr_url=url, message=message)
     return result, 0
 
 

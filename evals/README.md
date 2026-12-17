@@ -257,9 +257,17 @@ demand (R5, AD-14). When Redpanda Connect publishes a release newer than the
 newest pin (drafts, prereleases and `-rc` tags never count), it replaces the
 newest pin in `tools/rpcn_versions.txt` (the floor stays), fetches and checks
 the binary, runs `tools/gen_refs.py`, pushes a `pin-roll/v<version>` branch
-and opens a pull request. It never merges, and it skips a version whose branch
-or open pull request already exists. `uv run tools/pin_roll.py --dry-run`
-prints the plan and changes nothing.
+and opens a pull request. It never merges. It skips a version whose open pull
+request already exists. If the version's branch is on origin with no open pull
+request (closed unmerged), it fails with state `stale-branch`: delete the
+branch (`git push origin --delete pin-roll/v<version>`) or reopen its pull
+request, then re-run. The job never deletes a branch. After opening the new
+pull request, it closes each open roll from this repository whose head is
+exactly `pin-roll/v<X.Y.Z>` with X.Y.Z older than the new version, with a
+comment naming the new one. Their branches are kept, and a refused close is
+reported without failing the job. If gen_refs fails, the job restores the
+tree and removes only the files that were not there before.
+`uv run tools/pin_roll.py --dry-run` prints the plan and changes nothing.
 
 The pull request's body is a checklist of what the job can't do:
 
@@ -269,8 +277,18 @@ The pull request's body is a checklist of what the job can't do:
   release tool stamps only `plugin-version`). A pull request opened with
   `GITHUB_TOKEN` starts no CI run; that push starts it;
 - re-prove the `SOURCES.md` rows that cite the old pin on the new one;
+- re-prove each fact in `tools/shared/facts/` and move its "Applies to"
+  upper end to the new pin;
 - update the tested-pin wording in `tools/shared/rpcn_check/SCHEMA.md` and
-  `skills/rpcn-author/references/questions.md` (then `tools/sync_shared.py`).
+  `skills/rpcn-author/references/questions.md` (then `tools/sync_shared.py`);
+- update the checks in the local test project (`../rpcn-test-skills`) that
+  name the old pin, then run its tests before the eval record.
+
+Below the checklist, a "Validator on the rolled tree" section shows
+`tools/validate_skills.py`'s errors on the rolled tree, says it passed, or says
+why it could not run. It is information only and never changes the job's exit
+code: a fresh roll fails the facts' ranges until they are re-proved. A dry run
+has no rolled tree, so its body has no such section.
 
 Before the first run, turn on "Allow GitHub Actions to create and approve pull
 requests" (Settings -> Actions -> General -> Workflow permissions). With it

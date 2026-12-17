@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
 """Unit tests for tools/pin_roll.py and .github/workflows/pin-roll.yml.
@@ -68,6 +68,14 @@ def json_full(version: str, inputs: dict[str, str]) -> dict:
         "inputs": [{"name": n, "status": s} for n, s in inputs.items()],
         "outputs": [{"name": "drop", "status": "stable"}],
     }
+
+
+VALIDATOR_CLEAN = {"ok": True, "skills": [], "evals": [], "repo": [], "errors": []}
+
+
+def fake_validator(root: Path) -> tuple[dict, int]:
+    """A fixed, passing result; ValidatorSectionTest covers the real one."""
+    return VALIDATOR_CLEAN, 0
 
 
 class FakeRunner:
@@ -147,7 +155,8 @@ class TreeCase(unittest.TestCase):
                 for p in self.root.rglob("*") if p.is_file() and ".cache" not in p.parts}
 
     def roll(self, reply: object = NEWER, *, runner: FakeRunner | None = None,
-             fetcher=None, dry_run: bool = False, query=None, regen=None) -> tuple[dict, int, FakeRunner]:
+             fetcher=None, dry_run: bool = False, query=None, regen=None,
+             validator=None) -> tuple[dict, int, FakeRunner]:
         runner = runner or FakeRunner()
         result, code = pin_roll.run(
             self.root,
@@ -155,6 +164,7 @@ class TreeCase(unittest.TestCase):
             query=query or (lambda: reply),
             fetcher=fetcher or self.good_fetcher,
             regen=regen or pin_roll.regenerate,
+            validator=validator or fake_validator,
             runner=runner,
         )
         json.dumps(result)  # the CLI prints it
@@ -186,9 +196,12 @@ class NewerReleaseTest(TreeCase):
         self.assertEqual((self.root / SKILL_REL).read_text(), SKILL_MD.replace('"4.117.0"', '"4.118.0"'))
         self.assertEqual(runner.verbs(), [
             "git ls-remote", "gh pr list", "git status", "git rev-parse", "git fetch",
-            "git rev-parse", "git rev-parse", "git checkout", "git add",
-            "git commit", "git push", "gh pr create",
+            "git rev-parse", "git rev-parse", "git ls-files", "git checkout", "git add",
+            "git commit", "git push", "gh pr create", "gh pr list",
         ])
+        self.assertEqual(result["superseded"], [])
+        self.assertIn("## Validator on the rolled tree", result["body"])
+        self.assertEqual(result["validator"], {"ran": True, "errors": [], "reason": ""})
         push = next(c for c in runner.calls if c[:2] == ["git", "push"])
         self.assertEqual(push, ["git", "push", "origin", "HEAD:refs/heads/pin-roll/v4.118.0"])
         add = next(c for c in runner.calls if c[:2] == ["git", "add"])
@@ -230,6 +243,8 @@ class DryRunTest(TreeCase):
         self.assertEqual(self.fetched, [])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # read-only
+        self.assertNotIn("Validator on the rolled tree", result["body"])  # no rolled tree yet
+        self.assertIsNone(result["validator"])
 
     def test_dry_run_up_to_date(self) -> None:
         result, code, runner = self.roll([release("v4.117.0")], dry_run=True)
@@ -329,8 +344,30 @@ class AlreadyProposedTest(TreeCase):
         self.assertFalse(any(c[:2] == ["git", "push"] or c[:3] == ["gh", "pr", "create"] for c in runner.calls))
 
     def test_branch_exists(self) -> None:
-        self.assertNothingNew(FakeRunner({"git ls-remote": pin_roll.Proc(
-            0, "abc123\trefs/heads/pin-roll/v4.118.0\n")}))
+        """A branch with no open pull request (closed unmerged) fails loudly, story 9."""
+        before = self.snapshot()
+        runner = FakeRunner({"git ls-remote": pin_roll.Proc(0, "abc123\trefs/heads/pin-roll/v4.118.0\n")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual((code, result["state"], result["ok"]), (1, "stale-branch", False), result)
+        self.assertIn("pin-roll/v4.118.0", result["message"])
+        self.assertIn("git push origin --delete pin-roll/v4.118.0", result["message"])
+        self.assertIn("reopen", result["message"])
+        self.assertEqual(result["errors"], [result["message"]])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.fetched, [])
+        self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # nothing pushed, closed or deleted
+
+    def test_branch_exists_dry_run(self) -> None:
+        runner = FakeRunner({"git ls-remote": pin_roll.Proc(0, "abc123\trefs/heads/pin-roll/v4.118.0\n")})
+        result, code, runner = self.roll(runner=runner, dry_run=True)
+        self.assertEqual((code, result["state"]), (1, "stale-branch"))
+        self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])
+
+    def test_branch_with_open_pull_request(self) -> None:
+        self.assertNothingNew(FakeRunner({
+            "git ls-remote": pin_roll.Proc(0, "abc123\trefs/heads/pin-roll/v4.118.0\n"),
+            "gh pr list": pin_roll.Proc(0, json.dumps([{"number": 7, "url": PR_URL}])),
+        }))
 
     def test_open_pull_request_exists(self) -> None:
         self.assertNothingNew(FakeRunner({"gh pr list": pin_roll.Proc(
@@ -468,6 +505,74 @@ class RealGitRestoreTest(TreeCase):
         self.assertIn("The tree was restored", result["message"])
         self.assertAsFound()
 
+    def test_gen_refs_raises_after_creating_a_file(self) -> None:
+        """An exception leaves `gen` empty; the untracked snapshot still finds the new file (story 9)."""
+        new = "tools/shared/generated/new.json"
+
+        def raising_regen(root: Path) -> tuple[dict, int]:
+            (root / new).parent.mkdir(parents=True, exist_ok=True)
+            (root / new).write_text("{}\n")
+            (root / CHECK_REL).write_text("changed\n")
+            raise RuntimeError("boom")
+        result, code, _ = self.roll(runner=self.hybrid(), regen=raising_regen)
+        self.assertEqual(code, 1, result)
+        self.assertIn("gen_refs failed: boom", result["message"])
+        self.assertIn("The tree was restored", result["message"])
+        self.assertIn(f"Removed the new files: {new}", result["message"])
+        self.assertFalse((self.root / new).exists())
+        self.assertEqual((self.root / CHECK_REL).read_text(), RPCN_CHECK_STUB)
+        self.assertAsFound()
+
+    def test_cleanup_keeps_untracked_files_that_were_there(self) -> None:
+        keep = self.root / "notes.txt"
+        keep.write_text("mine\n")  # untracked before the run; `git status --untracked-files=no` allows it
+
+        def raising_regen(root: Path) -> tuple[dict, int]:
+            (root / "made.txt").write_text("x\n")
+            raise RuntimeError("boom")
+        result, code, _ = self.roll(runner=self.hybrid(), regen=raising_regen)
+        self.assertEqual(code, 1, result)
+        self.assertTrue(keep.exists())
+        self.assertFalse((self.root / "made.txt").exists())
+        self.assertIn("Removed the new files: made.txt", result["message"])
+        self.assertNotIn("notes.txt", result["message"])
+        self.assertEqual(self.git("status", "--porcelain"), "?? notes.txt\n")
+
+    def test_overwritten_preexisting_untracked_file_is_kept(self) -> None:
+        mine = self.root / "tools" / "shared" / "generated" / "components.json"
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_text("mine\n")  # untracked before the run
+
+        def half_regen(root: Path) -> tuple[dict, int]:
+            (root / INDEX_REL).write_text("{}\n")  # gen_refs overwrites it
+            return {"files": [{"path": INDEX_REL, "state": "written"}], "errors": ["boom"]}, 2
+        result, code, runner = self.roll(runner=self.hybrid(), regen=half_regen)
+        self.assertEqual(code, 1, result)
+        self.assertTrue(mine.exists())
+        self.assertFalse(any(c[:2] == ["git", "clean"] for c in runner.calls))
+        self.assertNotIn("Removed the new files", result["message"])
+
+    def test_failed_clean_does_not_claim_removal(self) -> None:
+        real = self.real
+
+        class FailClean(FakeRunner):
+            def __call__(self, args: list[str]) -> pin_roll.Proc:
+                self.calls.append(list(args))
+                if args[0] == "gh":
+                    return pin_roll.Proc(0, "[]")
+                if args[:2] == ["git", "clean"]:
+                    return pin_roll.Proc(1, "", "permission denied")
+                return real(args)
+
+        def raising_regen(root: Path) -> tuple[dict, int]:
+            (root / "made.txt").write_text("x\n")
+            raise RuntimeError("boom")
+        result, code, _ = self.roll(runner=FailClean(), regen=raising_regen)
+        self.assertEqual(code, 1, result)
+        self.assertIn("Cleanup incomplete", result["message"])
+        self.assertIn("permission denied", result["message"])
+        self.assertNotIn("Removed the new files", result["message"])
+
     def test_push_failure_drops_the_local_branch(self) -> None:
         result, code, _ = self.roll(runner=self.hybrid(fail_push=True))
         self.assertEqual(code, 1, result)
@@ -558,6 +663,210 @@ class PullRequestRefusedTest(TreeCase):
         self.assertIn("stays pushed", result["message"])
         self.assertTrue(any(c[:2] == ["git", "push"] for c in runner.calls))  # the branch was pushed
         self.assertEqual(runner.verbs()[-1], "gh pr create")
+
+
+class SupersedeTest(TreeCase):
+    """A new roll closes the older open rolls, and only those (story 9)."""
+
+    OPEN = [
+        {"number": 3, "headRefName": "pin-roll/v4.116.0", "url": "https://x/pull/3", "isCrossRepository": False},
+        {"number": 4, "headRefName": "pin-roll/v4.117.1", "url": "https://x/pull/4", "isCrossRepository": False},
+        {"number": 5, "headRefName": "feature/x", "url": "https://x/pull/5", "isCrossRepository": False},
+        {"number": 6, "headRefName": "pin-roll/v4.119.0", "url": "https://x/pull/6", "isCrossRepository": False},  # newer
+        {"number": 8, "headRefName": "pin-roll/vfoo", "url": "https://x/pull/8", "isCrossRepository": False},
+        {"number": 9, "headRefName": "pin-roll/v4.116.0-rc1", "url": "https://x/pull/9", "isCrossRepository": False},
+        {"number": 10, "headRefName": "other/pin-roll/v4.116.0", "url": "https://x/pull/10", "isCrossRepository": False},
+        {"number": 11, "headRefName": "pin-roll/v4.118.0", "url": "https://x/pull/11", "isCrossRepository": False},  # same version
+    ]
+
+    def runner(self, **extra: pin_roll.Proc) -> FakeRunner:
+        overrides = {"gh pr list --state": pin_roll.Proc(0, json.dumps(self.OPEN))}
+        overrides.update({k.replace("_", " "): v for k, v in extra.items()})
+        return FakeRunner(overrides)
+
+    def closes(self, runner: FakeRunner) -> list[list[str]]:
+        return [c for c in runner.calls if c[:3] == ["gh", "pr", "close"]]
+
+    def test_closes_only_older_rolls_and_keeps_branches(self) -> None:
+        result, code, runner = self.roll(runner=self.runner())
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assertEqual(result["superseded"], [3, 4])
+        comment = f"Superseded by {PR_URL} (v4.118.0)."
+        self.assertEqual(self.closes(runner), [
+            ["gh", "pr", "close", "3", "--comment", comment],
+            ["gh", "pr", "close", "4", "--comment", comment],
+        ])
+        listing = next(c for c in runner.calls if c[:4] == ["gh", "pr", "list", "--state"])
+        self.assertIn("number,headRefName,url,isCrossRepository", listing)
+        self.assertIn("#3, #4", result["message"])
+        self.assertEqual(result["errors"], [])
+        for call in runner.calls:
+            self.assertNotIn("--delete-branch", call)
+            self.assertNotIn("merge", call)
+            self.assertNotIn("review", call)
+            self.assertFalse(call[:2] == ["git", "push"] and "--delete" in call)
+        # Supersede runs only after the new pull request exists.
+        verbs = runner.verbs()
+        self.assertLess(verbs.index("gh pr create"), verbs.index("gh pr close"))
+
+    def test_refused_close_is_reported_not_fatal(self) -> None:
+        runner = self.runner(**{"gh_pr_close_3": pin_roll.Proc(1, "", "HTTP 403: forbidden")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual((code, result["state"], result["ok"]), (0, "proposed", True), result)
+        self.assertEqual(result["pr_url"], PR_URL)  # the new pull request is kept
+        self.assertEqual(result["superseded"], [4])
+        self.assertEqual(len(result["errors"]), 1)
+        self.assertIn("gh pr close 3", result["errors"][0])
+        self.assertIn("forbidden", result["message"])
+        self.assertFalse(any(c[:3] == ["gh", "pr", "close"] and c[3] not in ("3", "4") for c in runner.calls))
+
+    def test_listing_fails_is_reported_not_fatal(self) -> None:
+        runner = FakeRunner({"gh pr list --state": pin_roll.Proc(1, "", "boom")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assertIn("boom", result["message"])
+        self.assertTrue(any("boom" in e for e in result["errors"]), result["errors"])
+        self.assertEqual(result["superseded"], [])
+        self.assertEqual(self.closes(runner), [])
+
+    def test_matrix_row_both_older_rolls_closed(self) -> None:
+        open_prs = [{"number": n, "headRefName": f"pin-roll/v{v}", "url": f"https://x/pull/{n}",
+                     "isCrossRepository": False} for n, v in ((21, "4.121.0"), (22, "4.122.0"))]
+        runner = FakeRunner({"gh pr list --state": pin_roll.Proc(0, json.dumps(open_prs))})
+        result, code, runner = self.roll([release("v4.123.0")], runner=runner)
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assertEqual(result["superseded"], [21, 22])
+        comment = f"Superseded by {PR_URL} (v4.123.0)."
+        self.assertEqual(self.closes(runner), [["gh", "pr", "close", "21", "--comment", comment],
+                                               ["gh", "pr", "close", "22", "--comment", comment]])
+
+    def test_no_url_comment_names_the_branch(self) -> None:
+        runner = self.runner(**{"gh_pr_create": pin_roll.Proc(0, "")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual(code, 0, result)
+        self.assertIsNone(result["pr_url"])
+        self.assertEqual(self.closes(runner)[0][-1], "Superseded by pin-roll/v4.118.0 (v4.118.0).")
+
+    def test_fork_branch_with_the_same_name_is_untouched(self) -> None:
+        prs = [{"number": 30, "headRefName": "pin-roll/v4.116.0", "url": "u", "isCrossRepository": True},
+               {"number": 31, "headRefName": "pin-roll/v4.116.0", "url": "u"}]  # unknown: skipped too
+        self.assertEqual(pin_roll.older_rolls(prs, "4.118.0"), [])
+        runner = FakeRunner({"gh pr list --state": pin_roll.Proc(0, json.dumps(prs))})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual((code, result["superseded"]), (0, []), result)
+        self.assertEqual(self.closes(runner), [])
+
+    def test_no_close_on_failed_create(self) -> None:
+        runner = self.runner(**{"gh_pr_create": pin_roll.Proc(1, "", "refused")})
+        result, code, runner = self.roll(runner=runner)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.closes(runner), [])
+        self.assertFalse(any(c[:4] == ["gh", "pr", "list", "--state"] for c in runner.calls))
+
+    def test_read_only_paths_never_close(self) -> None:
+        for kwargs in ({"dry_run": True},
+                       {"runner_extra": {"gh_pr_list_--head": pin_roll.Proc(0, json.dumps([{"number": 7}]))}},
+                       {"reply": [release("v4.117.0")]}):
+            with self.subTest(kwargs=kwargs):
+                extra = kwargs.pop("runner_extra", {})
+                runner = self.runner(**extra)
+                result, code, runner = self.roll(runner=runner, **kwargs)
+                self.assertEqual(code, 0, result)
+                self.assertEqual(self.closes(runner), [])
+                self.assertFalse(any(c[0] == "gh" and c[2] not in ("list",) for c in runner.calls))
+
+    def test_older_rolls_filter(self) -> None:
+        self.assertEqual([pr["number"] for pr in pin_roll.older_rolls(self.OPEN, "4.118.0")], [3, 4])
+        self.assertEqual(pin_roll.older_rolls([{"number": True, "headRefName": "pin-roll/v1.0.0",
+                                                "isCrossRepository": False},
+                                               {"number": "2", "headRefName": "pin-roll/v1.0.0",
+                                                "isCrossRepository": False},
+                                               "junk"], "4.118.0"), [])
+
+
+class ValidatorSectionTest(TreeCase):
+    """The validator runs on the rolled tree; its result is information only (story 9)."""
+
+    def report(self, *, skills=(), evals=(), repo=(), errors=()) -> dict:
+        return {"ok": not (skills or evals or repo), "skills": list(skills), "evals": list(evals),
+                "repo": list(repo), "errors": list(errors)}
+
+    def test_errors_listed_and_exit_unchanged(self) -> None:
+        seen = []
+
+        def validator(root: Path) -> tuple[dict, int]:
+            seen.append(self.versions.read_text())  # runs on the rolled tree
+            return self.report(
+                skills=[{"skill": "rpcn-test", "errors": [{"rule": "deprecated", "message": "uses `old`"}],
+                         "warnings": [{"rule": "size", "message": "big"}]}],
+                evals=[{"rule": "deprecated", "message": "evals/x/prompt.md uses `old`"}],
+                repo=[{"rule": "facts", "message": "caches.md a: 'Applies to' ends at 4.117.0, not 4.118.0"}],
+            ), 1
+        result, code, _ = self.roll(validator=validator)
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assertEqual(seen, ["4.100.0\n4.118.0\n"])
+        body = result["body"]
+        section = body.split("## Validator on the rolled tree", 1)[1]
+        self.assertIn("found 3 error(s)", section)
+        self.assertIn("- rpcn-test: [deprecated] uses `old`", section)
+        self.assertIn("- evals: [deprecated] evals/x/prompt.md uses `old`", section)
+        self.assertIn("- repo: [facts] caches.md a: 'Applies to' ends at 4.117.0, not 4.118.0", section)
+        self.assertNotIn("big", section)  # warnings are not errors
+        self.assertTrue(result["validator"]["ran"])
+        self.assertEqual(len(result["validator"]["errors"]), 3)
+
+    def test_passed(self) -> None:
+        result, code, _ = self.roll(validator=lambda root: (self.report(), 0))
+        self.assertEqual(code, 0, result)
+        self.assertIn("`tools/validate_skills.py` passed on the rolled tree.", result["body"])
+
+    def test_crash_says_why(self) -> None:
+        def boom(root: Path) -> tuple[dict, int]:
+            raise ModuleNotFoundError("No module named 'yaml'")
+        result, code, _ = self.roll(validator=boom)
+        self.assertEqual((code, result["state"]), (0, "proposed"), result)
+        self.assertIn("could not run on the rolled tree: ModuleNotFoundError: No module named 'yaml'",
+                      result["body"])
+
+    def test_setup_error_says_why(self) -> None:
+        result, code, _ = self.roll(validator=lambda root: (self.report(errors=["no clash list"]), 2))
+        self.assertEqual(code, 0, result)
+        self.assertIn("could not run on the rolled tree: no clash list", result["body"])
+
+    def test_cap(self) -> None:
+        validation = {"ran": True, "errors": [f"repo: [facts] e{n}" for n in range(100)], "reason": ""}
+        body = pin_roll.pr_body("4.117.0", "4.118.0", "4.100.0", [], [], validation=validation)
+        self.assertIn("- repo: [facts] e79", body)
+        self.assertNotIn("- repo: [facts] e80", body)
+        self.assertIn("- ... and 20 more", body)
+
+    def test_real_validator_on_this_repo_runs(self) -> None:
+        report, code = pin_roll.validate_tree(REPO_ROOT)
+        self.assertIn(code, (0, 1))
+        self.assertTrue(pin_roll.validator_summary(report, code)["ran"])
+
+
+class TestProjectChecklistTest(TreeCase):
+    """Every body asks to update the local test project's checks naming the old pin (story 9)."""
+
+    ITEM = ("- [ ] Update the local test project's checks that name `v4.117.0` or `4.117.0` "
+            "(`../rpcn-test-skills`, such as the `newer_binary` scenarios) to `4.118.0`, then run its tests "
+            "(`uv run tests/test_run_scenarios.py`) before the eval record.")
+
+    def assert_item(self, body: str) -> None:
+        lines = body.splitlines()
+        tested = next(i for i, ln in enumerate(lines) if ln.startswith("- [ ] Update the tested-pin wording"))
+        self.assertEqual(lines[tested + 1], self.ITEM)
+
+    def test_dry_run(self) -> None:
+        result, code, _ = self.roll(dry_run=True)
+        self.assertEqual(code, 0, result)
+        self.assert_item(result["body"])
+
+    def test_real_run(self) -> None:
+        result, code, _ = self.roll()
+        self.assertEqual(code, 0, result)
+        self.assert_item(result["body"])
 
 
 class RollTextTest(unittest.TestCase):
