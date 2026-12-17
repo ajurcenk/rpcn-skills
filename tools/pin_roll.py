@@ -61,7 +61,7 @@ Prints one JSON object:
    "validator": {"ran": bool, "errors": [str], "reason": str}|null,
    "superseded": [int], "errors": [str]}
 
-Run: uv run tools/pin_roll.py [--dry-run] [--base main]
+Run: uv run tools/pin_roll.py [--dry-run] [--base main] [--root DIR]
 """
 
 from __future__ import annotations
@@ -70,18 +70,18 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 import tarfile
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_rpcn  # noqa: E402
 import gen_refs  # noqa: E402
+import tool_common  # noqa: E402
+from tool_common import Proc, Runner  # noqa: E402,F401
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 VERSIONS_REL = "tools/rpcn_versions.txt"
@@ -111,16 +111,6 @@ _TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
 class RollError(Exception):
     pass
-
-
-@dataclass
-class Proc:
-    returncode: int
-    stdout: str = ""
-    stderr: str = ""
-
-
-Runner = Callable[[list[str]], Proc]
 
 
 # ---- seams (the real implementations) -------------------------------------
@@ -160,22 +150,13 @@ def validate_tree(root: Path) -> tuple[dict, int]:
 
 
 def make_runner(root: Path) -> Runner:
-    def runner(args: list[str]) -> Proc:
-        try:
-            p = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=300, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return Proc(127, "", str(exc))
-        return Proc(p.returncode, p.stdout, p.stderr)
-    return runner
+    return tool_common.make_runner(root, 300)
 
 
 # ---- pure parts -------------------------------------------------------------
 
 def vkey(version: str) -> tuple[int, int, int]:
-    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
-    if not m:
-        raise RollError(f"{version!r} is not a plain x.y.z version")
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return tool_common.parse_version(version, RollError)
 
 
 def newest_published(reply: object) -> str | None:
@@ -443,6 +424,11 @@ def run(
         result["message"] = msg
         return result, 1
 
+    # The real fetcher writes into this repo's .cache/rpcn, where gen_refs on
+    # another tree would never look: a real roll runs on this repo only.
+    if not dry_run and fetcher is fetch_binary and Path(root).resolve() != DEFAULT_ROOT:
+        return fail("`--root` other than this repo is only for `--dry-run`")
+
     versions_path = root / VERSIONS_REL
     try:
         original = versions_path.read_text(encoding="utf-8")
@@ -614,8 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="print the plan and change nothing (no fetch, no write, no push)")
     parser.add_argument("--base", default="main", help="the pull request's base branch (default: main)")
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="repo root (default: this repo); another tree is only for --dry-run")
     args = parser.parse_args(argv)
-    result, code = run(dry_run=args.dry_run, base=args.base)
+    result, code = run(args.root.resolve(), dry_run=args.dry_run, base=args.base)
     print(json.dumps(result, indent=2))
     print(f"pin_roll: {result['message']}", file=sys.stderr)
     return code

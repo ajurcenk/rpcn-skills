@@ -3,7 +3,7 @@ title: 'The deprecated-component check matches category and name'
 type: 'bugfix'
 ticket: '10'
 created: '2026-12-16'
-status: 'built'
+status: done
 baseline_revision: '815be6884898de06b7c14b493ae3b43b23c8dca0'
 route: 'full'
 route_source: 'auto'

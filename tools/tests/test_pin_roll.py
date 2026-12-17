@@ -246,6 +246,47 @@ class DryRunTest(TreeCase):
         self.assertNotIn("Validator on the rolled tree", result["body"])  # no rolled tree yet
         self.assertIsNone(result["validator"])
 
+    def test_cli_root_dry_run_plans_on_that_tree(self) -> None:
+        before = self.snapshot()
+        runner = FakeRunner()
+        roots: list[Path] = []
+
+        def fake_make_runner(root: Path) -> FakeRunner:
+            roots.append(root)
+            return runner
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(pin_roll, "query_releases", return_value=NEWER), \
+                mock.patch.object(pin_roll, "make_runner", side_effect=fake_make_runner), \
+                mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            code = pin_roll.main(["--root", str(self.root), "--dry-run"])
+        self.assertEqual(code, 0, err.getvalue())
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["state"], "planned")
+        self.assertEqual(result["pins"], ["4.100.0", "4.117.0"])  # read from the --root tree
+        self.assertEqual(result["new_pins"], ["4.100.0", "4.118.0"])
+        self.assertEqual(roots, [self.root.resolve()])
+        self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cli_other_root_without_dry_run_is_refused(self) -> None:
+        before = self.snapshot()
+        runner = FakeRunner()
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(pin_roll, "query_releases", return_value=NEWER) as query, \
+                mock.patch.object(pin_roll, "make_runner", return_value=runner), \
+                mock.patch.object(fetch_rpcn, "fetch") as fetch, \
+                mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            code = pin_roll.main(["--root", str(self.root)])
+        self.assertEqual(code, 1)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["message"], "`--root` other than this repo is only for `--dry-run`")
+        fetch.assert_not_called()
+        query.assert_not_called()
+        self.assertEqual(runner.calls, [])  # no git or gh call
+        self.assertEqual(self.snapshot(), before)
+
     def test_dry_run_up_to_date(self) -> None:
         result, code, runner = self.roll([release("v4.117.0")], dry_run=True)
         self.assertEqual((code, result["state"]), (0, "up-to-date"))

@@ -67,6 +67,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_rpcn  # noqa: E402
 import sync_shared  # noqa: E402
+import tool_common  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 INDEX_REL = "tools/shared/generated/components.json"
@@ -79,7 +80,6 @@ NON_CATEGORIES = {"version", "date", "docs_format", "config"}
 
 _REFS_LINE_RE = re.compile(r"^REFS_VERSION\b.*$", re.MULTILINE)
 # Inside a SKILL.md `metadata:` block: an indented key line.
-_META_KEY_RE = re.compile(r"^(?P<indent>[ \t]+)(?P<key>[A-Za-z0-9_-]+):")
 SKILL_STAMP_KEY = "rpcn-refs-version"
 
 
@@ -167,37 +167,19 @@ def render_skill_md(rel: str, current: str, pin: str) -> str:
     Only that one line changes, or is added after `plugin-version:`.
     """
     lines = current.splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n") != "---":
-        raise GenError(f"{rel} does not open with '---' YAML frontmatter")
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---"), None)
-    if end is None:
-        raise GenError(f"{rel} frontmatter is never closed")
-    meta = next((i for i in range(1, end) if lines[i].rstrip("\r\n").rstrip() == "metadata:"), None)
-    if meta is None:
-        raise GenError(f"{rel} frontmatter has no `metadata:` block")
-    stamp_at = plugin_at = None
-    indent = ""
-    for i in range(meta + 1, end):
-        m = _META_KEY_RE.match(lines[i])
-        if not m:
-            stripped = lines[i].strip()
-            if stripped and not stripped.startswith("#") and not lines[i][:1].isspace():
-                break  # the next top-level key ends the block
-            continue
-        if m.group("key") == SKILL_STAMP_KEY:
-            if stamp_at is not None:
-                raise GenError(f"{rel} has more than one `{SKILL_STAMP_KEY}:` line")
-            stamp_at = i
-        elif m.group("key") == "plugin-version":
-            plugin_at, indent = i, m.group("indent")
-    if stamp_at is not None:
-        line = lines[stamp_at]
-        eol = line[len(line.rstrip("\r\n")):]
-        lines[stamp_at] = skill_stamp_line(_META_KEY_RE.match(line).group("indent"), pin) + eol
-    elif plugin_at is not None:
-        line = lines[plugin_at]
-        eol = line[len(line.rstrip("\r\n")):] or "\n"
-        lines.insert(plugin_at + 1, skill_stamp_line(indent, pin) + eol)
+    block = tool_common.metadata_lines(rel, lines, GenError)
+    stamps = [k for k in block.keys if k.key == SKILL_STAMP_KEY]
+    if len(stamps) > 1:
+        raise GenError(f"{rel} has more than one `{SKILL_STAMP_KEY}:` line")
+    plugin = [k for k in block.keys if k.key == "plugin-version"]
+    if stamps:
+        stamp = stamps[0]
+        eol = tool_common.eol_of(lines[stamp.line])
+        lines[stamp.line] = skill_stamp_line(stamp.indent, pin) + eol
+    elif plugin:
+        last = plugin[-1]  # the last `plugin-version:` line, as before
+        eol = tool_common.eol_of(lines[last.line]) or "\n"
+        lines.insert(last.line + 1, skill_stamp_line(last.indent, pin) + eol)
     else:
         raise GenError(f"{rel} `metadata:` block has no `plugin-version:` line to put the stamp after")
     return "".join(lines)

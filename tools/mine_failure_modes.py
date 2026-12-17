@@ -59,14 +59,16 @@ Run: uv run tools/mine_failure_modes.py [--out PATH] [--all] [--root DIR]
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fetch_rpcn  # noqa: E402
+import tool_common  # noqa: E402
+from tool_common import Proc, Runner  # noqa: E402,F401
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT_REL = ".cache/failure-mode-candidates.md"
@@ -131,31 +133,12 @@ class SetupError(Exception):
     pass
 
 
-@dataclass
-class Proc:
-    returncode: int
-    stdout: str = ""
-    stderr: str = ""
-
-
-Runner = Callable[[list[str]], Proc]
-
-
 def make_runner(root: Path) -> Runner:
-    def runner(args: list[str]) -> Proc:
-        try:
-            p = subprocess.run(args, cwd=root, capture_output=True, text=True, timeout=600, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return Proc(127, "", str(exc))
-        return Proc(p.returncode, p.stdout, p.stderr)
-    return runner
+    return tool_common.make_runner(root, 600)
 
 
 def vkey(version: str) -> tuple[int, int, int]:
-    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
-    if not m:
-        raise SetupError(f"{version!r} is not a plain x.y.z version")
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return tool_common.parse_version(version, SetupError)
 
 
 # ---- gh calls ---------------------------------------------------------------
@@ -397,15 +380,14 @@ def curated_urls(root: Path) -> set[str]:
 
 
 def read_floor(root: Path) -> str:
-    path = root / VERSIONS_REL
     try:
-        lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        floor = fetch_rpcn.read_versions(root / VERSIONS_REL)[0]
     except OSError as exc:
         raise SetupError(f"cannot read {VERSIONS_REL}: {exc}") from exc
-    if not lines:
-        raise SetupError(f"{VERSIONS_REL} is empty")
-    vkey(lines[0])
-    return lines[0]
+    except fetch_rpcn.FetchError as exc:  # it lists no versions
+        raise SetupError(f"{VERSIONS_REL} is empty") from exc
+    vkey(floor)
+    return floor
 
 
 def hint_after(closed_at: str, releases: list[Release]) -> str | None:
@@ -563,13 +545,8 @@ def run(root: Path, out: Path, keep_all: bool, runner: Runner | None = None) -> 
     return result, 0
 
 
-class _ArgError(Exception):
-    pass
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # report through the JSON summary instead of exiting
-        raise _ArgError(f"{self.prog}: error: {message}")
+_ArgError = tool_common.ArgError
+_Parser = tool_common.JsonArgParser
 
 
 def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:

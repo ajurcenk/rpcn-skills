@@ -57,7 +57,6 @@ Run: uv run tools/release.py prepare <version>
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import subprocess
@@ -69,7 +68,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import eval_record  # noqa: E402
 import sync_shared  # noqa: E402
 import validate_skills  # noqa: E402
-from pin_roll import Proc, Runner, make_runner  # noqa: E402,F401
+import tool_common  # noqa: E402
+from tool_common import Proc, Runner  # noqa: E402,F401
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_JSON_REL = ".claude-plugin/plugin.json"
@@ -81,7 +81,6 @@ CI_WORKFLOW = "ci.yml"
 STAMP_KEY = "plugin-version"
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")  # always used with fullmatch
-_META_KEY_RE = re.compile(r"^(?P<indent>[ \t]+)(?P<key>[A-Za-z0-9_-]+):")
 _PLUGIN_VERSION_RE = re.compile(
     r"^(?P<head>PLUGIN_VERSION\b[^=\n]*=\s*)(?P<q>[\"'])[^\"'\n]*(?P=q)", re.MULTILINE
 )
@@ -98,11 +97,12 @@ class SetupError(Exception):
 
 # ---- pure parts -------------------------------------------------------------
 
+def make_runner(root: Path) -> Runner:
+    return tool_common.make_runner(root, 300)
+
+
 def vkey(version: str) -> tuple[int, int, int]:
-    m = _VERSION_RE.fullmatch(version)
-    if not m:
-        raise ReleaseError(f"version {version!r} is not X.Y.Z")
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return tool_common.parse_version(version, ReleaseError, "version {!r} is not X.Y.Z")
 
 
 def render_plugin_json(current: str, version: str) -> str:
@@ -128,37 +128,19 @@ def render_rpcn_check(current: str, version: str) -> str:
 def render_skill_md(rel: str, current: str, version: str) -> str:
     """The SKILL.md with its metadata `plugin-version` set; only that line changes.
 
-    Copied from tools/gen_refs.py's render_skill_md: the same block scan, with
-    comments and blank lines inside `metadata:` skipped and the next top-level
-    key ending the block. The line must already be there.
+    The block scan is tool_common.metadata_lines, shared with tools/gen_refs.py.
+    The line must already be there.
     """
     lines = current.splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n") != "---":
-        raise ReleaseError(f"{rel} does not open with '---' YAML frontmatter")
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---"), None)
-    if end is None:
-        raise ReleaseError(f"{rel} frontmatter is never closed")
-    meta = next((i for i in range(1, end) if lines[i].rstrip("\r\n").rstrip() == "metadata:"), None)
-    if meta is None:
-        raise ReleaseError(f"{rel} frontmatter has no `metadata:` block")
-    stamp_at = None
-    for i in range(meta + 1, end):
-        m = _META_KEY_RE.match(lines[i])
-        if not m:
-            stripped = lines[i].strip()
-            if stripped and not stripped.startswith("#") and not lines[i][:1].isspace():
-                break  # the next top-level key ends the block
-            continue
-        if m.group("key") == STAMP_KEY:
-            if stamp_at is not None:
-                raise ReleaseError(f"{rel} has more than one `{STAMP_KEY}:` line")
-            stamp_at = i
-    if stamp_at is None:
+    block = tool_common.metadata_lines(rel, lines, ReleaseError)
+    stamps = [k for k in block.keys if k.key == STAMP_KEY]
+    if len(stamps) > 1:
+        raise ReleaseError(f"{rel} has more than one `{STAMP_KEY}:` line")
+    if not stamps:
         raise ReleaseError(f"{rel} `metadata:` block has no `{STAMP_KEY}:` line")
-    line = lines[stamp_at]
-    eol = line[len(line.rstrip("\r\n")):]
-    indent = _META_KEY_RE.match(line).group("indent")
-    lines[stamp_at] = f'{indent}{STAMP_KEY}: "{version}"' + eol
+    stamp = stamps[0]
+    eol = tool_common.eol_of(lines[stamp.line])
+    lines[stamp.line] = f'{stamp.indent}{STAMP_KEY}: "{version}"' + eol
     return "".join(lines)
 
 
@@ -511,13 +493,8 @@ def run(
         return result, 1
 
 
-class _ArgError(Exception):
-    pass
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message: str):  # report through the JSON summary instead of exiting
-        raise _ArgError(f"{self.prog}: error: {message}")
+_ArgError = tool_common.ArgError
+_Parser = tool_common.JsonArgParser
 
 
 def main(argv: list[str] | None = None) -> int:
