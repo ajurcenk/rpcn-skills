@@ -1315,7 +1315,10 @@ class RealRepo(unittest.TestCase):
         self.assertEqual(code, 0, out)
         rep = next(s for s in out["skills"] if s["skill"] == "rpcn-author")
         self.assertEqual(rep["errors"], [])
-        self.assertEqual(rep["warnings"], [FAILURE_MODES_UNNAMED])
+        # Backlog story 11: handoff-header.md is reached from the format
+        # references, not SKILL.md (which stays unchanged), so its warning is
+        # accepted, as failure-modes.md's is.
+        self.assertEqual(rep["warnings"], [FAILURE_MODES_UNNAMED, HANDOFF_HEADER_UNNAMED])
 
     def test_every_skill_has_a_failure_mode_naming_its_issue(self) -> None:
         # Story 4.8 acceptance: the validator passes and each skill's
@@ -1345,6 +1348,9 @@ class RealRepo(unittest.TestCase):
 
 FAILURE_MODES_UNNAMED = {
     "rule": "file-refs", "message": "references/failure-modes.md is never named in SKILL.md",
+}
+HANDOFF_HEADER_UNNAMED = {
+    "rule": "file-refs", "message": "references/handoff-header.md is never named in SKILL.md",
 }
 
 

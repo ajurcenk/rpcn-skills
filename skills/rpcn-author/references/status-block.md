@@ -26,7 +26,8 @@ nothing:
 Fill it this way:
 
 - `status`: `blocked` (with `reason`) only after:
-  - an exit 2, except from Step 2's note check (not ready, below)
+  - an exit 2, except from Step 2's note check (not ready, below) and
+    `change.md` §5's check on an existing proposal (it is written over)
   - an existing file on a write request (an existing pipeline stops at
     Step 2: nothing is written)
   - a component the binary doesn't list, or no listed one that fits

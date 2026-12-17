@@ -144,14 +144,31 @@ uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py hash <dir>/<pipeline> [<each ot
 
 The other files are every file §1 read but the note (the resources file,
 each `.blobl`), `.env.example` when a diff changes it, and last the note
-`<dir>/<name>.design.md` when a diff changes it (a departure's row); never
-a file a diff creates.
+`<dir>/<name>.design.md` whenever §1 read it ready, whether or not a diff
+changes it (a departure's row), listed once; never a file a diff creates,
+and never a note that is missing or not ready.
 
 Record each `file` relative to `<dir>/` (`orders.yaml`, not
 `pipes/orders.yaml`). Then Write `<dir>/<name>.change.md`: the header
 (`status: ready`, or `draft` with a `[blocking]` item), `# <name>: change
 proposal`, then Request (the user's words), Proposed changes and Open
-decisions. It is rpcn-author's own file: an existing one is written over.
+decisions. It is rpcn-author's own file: an existing one is written over,
+never blocking the run. Before the Write, when `<dir>/<name>.change.md`
+exists, run:
+
+```bash
+uv run ${CLAUDE_SKILL_DIR}/scripts/rpcn_check.py hash --check <dir>/<name>.change.md
+```
+
+- Every `data.inputs[].state` is `match` (exit 0 or 1): the old proposal
+  was never applied (a draft too). The reply names it and quotes its
+  Request, and `open_questions` gets one line: `Replaced the unapplied
+  proposal <dir>/<name>.change.md (Request: "<its Request>").`
+- An input is `changed` or `missing`: the old proposal is stale (or was
+  applied). Write over it and say nothing of it.
+- Exit 2: write over it, and the reply says the old proposal could not be
+  checked. This exit 2 never makes the run `blocked`.
+
 Write nothing else in the project: the pipeline, its resources, `.blobl`
 and `.env.example` files and the design note stay byte-identical (the
 note's row lands when the proposal is applied).
@@ -197,6 +214,7 @@ Headless: name the proposal, each item (title, file, verified or
 why) and each open decision. Next: review it, then "apply
 `<dir>/<name>.change.md`". End `complete`, the proposal in `artifacts`,
 `checks.lint` `pass` when every linted copy was clean (`fail` when one
-wasn't, `skipped` when none was linted), each `[non-blocking]` pick in `open_questions`. A
-`[blocking]` item ends `blocked`, `reason` naming it, with the draft
-proposal in `artifacts`.
+wasn't, `skipped` when none was linted), each `[non-blocking]` pick in
+`open_questions`. A `[blocking]` item ends `blocked`, `reason` naming it,
+with the draft proposal in `artifacts`. On either path, when the proposal
+replaced an unapplied one, §5's line goes in `open_questions`.

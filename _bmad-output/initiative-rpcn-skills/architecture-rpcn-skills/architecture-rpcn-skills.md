@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-15'
+updated: '2026-12-17'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -150,7 +150,7 @@ flowchart LR
     | `<name>.tune-report.md` | rpcn-tune |
     | `<name>.migration-report.md` | rpcn-migrate |
 
-  - **Proposing changes:** Test, Tune and Deploy never edit the YAML. They put proposed diffs in their own report, and Author applies them. Author's own change proposal (`<name>.change.md`) is applied the same way, by Author alone, and never edited in place: a new request replaces it whole.
+  - **Proposing changes:** Test, Tune and Deploy never edit the YAML. They put proposed diffs in their own report, and Author applies them. Author applies a diff only to the files of the second table row (`<name>.yaml`, `<name>.resources.yaml`, `<name>.<label>.blobl`, `.env.example`), plus Deviations rows and `updated:` on `<name>.design.md` from its own change proposal only; this rule is about applying diffs, and Author's direct Deviations entries under AD-7 (interactive change mode's Edits) stay allowed. A diff against any other file is reported and never applied: that file's owner applies it. Author's own change proposal (`<name>.change.md`) is applied the same way, by Author alone, and never edited in place: a new request replaces it whole, and the reply and status block name an unapplied proposal it replaces; `superseded` is not used for `change`.
   - **Frontmatter:** every Markdown hand-off file starts with:
     - `artifact: design|test-report|change|capacity|deploy|tune-report|migration-report`
     - `format: <artifact>@<major>`
@@ -158,7 +158,7 @@ flowchart LR
     - `status: draft|ready|superseded`
     - `produced_by: rpcn-<job>@<plugin version>`
     - `rpcn_version: <binary version>`
-    - `inputs: [{file, sha256}]`
+    - `inputs: [{file, sha256}]`: every file it was made from, a design note it was only read against included
     - `updated: <ISO date>`
   - **Readiness:** a reader uses an input only when all of these hold:
     - its `status` is `ready`

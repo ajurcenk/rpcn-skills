@@ -3,7 +3,7 @@ title: 'The tools share one helper module'
 type: 'refactor'
 ticket: '12'
 created: '2026-12-16'
-status: 'built'
+status: done
 baseline_revision: 'f06bcadf95d196b9ef27a5b6e5ec178b7ab4a74b'
 route: 'full'
 route_source: 'auto'

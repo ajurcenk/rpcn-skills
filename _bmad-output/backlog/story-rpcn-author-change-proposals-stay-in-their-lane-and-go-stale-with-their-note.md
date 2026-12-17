@@ -6,7 +6,7 @@ parent: none
 covers: []
 after: []
 assignee: ""
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
@@ -35,6 +35,29 @@ Verify:
 - Scenarios in the local test project pass 2/2: a proposal goes stale after its design note changes, and overwriting an unapplied proposal is reported.
 - `sync_shared --check` shows the header file in rpcn-author.
 - The validator passes, and the shared eval record passes.
+
+1. **AD-6 names what Author may apply**
+   **Given** a report or proposal with diffs
+   **When** a skill reads AD-6's Proposing changes rule
+   **Then** it names the files Author may apply diffs to: the second row of the Files and writers table, plus, from Author's own proposal only, the note's Deviations rows and `updated:` line
+   **And** a diff against any other file is reported and never applied
+
+2. **A proposal goes stale with its design note**
+   **Given** a headless change run that read a ready design note
+   **When** rpcn-author writes `<name>.change.md`
+   **Then** `inputs` lists the note, even with no diff against it
+   **And** once the note changes, `hash --check` reports the proposal not ready, so Step 7 applies nothing
+
+3. **Writing over an unapplied proposal is reported**
+   **Given** `<name>.change.md` exists and every one of its inputs still matches
+   **When** a headless change run writes a new proposal over it
+   **Then** the reply names the old proposal and quotes its Request
+   **And** the status block's `open_questions` says so, and the run is not `blocked`
+
+4. **rpcn-author ships the header doc**
+   **Given** `change-format.md` says its header follows `handoff-header.md`
+   **When** `sync_shared` runs
+   **Then** `skills/rpcn-author/references/handoff-header.md` is a copy of `tools/shared/formats/handoff-header.md`
 
 ## Constraints
 
