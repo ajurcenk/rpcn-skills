@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-05'
+updated: '2026-12-15'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -144,14 +144,15 @@ flowchart LR
     | `<name>_benthos_test.yaml` (`rpk connect test` cases) | rpcn-test (epic 2 confirms `rpk connect test` finds it by default) |
     | `<name>.samples.json` | rpcn-test (format in `formats/samples-format.md`) |
     | `<name>.test-report.md` | rpcn-test |
+    | `<name>.change.md` (`change@1`, change mode's proposal) | rpcn-author |
     | `<name>.capacity.md` | rpcn-scale |
     | `<name>.deploy/` with `deploy.md` | rpcn-deploy (deploy-only overrides stay here) |
     | `<name>.tune-report.md` | rpcn-tune |
     | `<name>.migration-report.md` | rpcn-migrate |
 
-  - **Proposing changes:** Test, Tune and Deploy never edit the YAML. They put proposed diffs in their own report, and Author applies them.
+  - **Proposing changes:** Test, Tune and Deploy never edit the YAML. They put proposed diffs in their own report, and Author applies them. Author's own change proposal (`<name>.change.md`) is applied the same way, by Author alone, and never edited in place: a new request replaces it whole.
   - **Frontmatter:** every Markdown hand-off file starts with:
-    - `artifact: design|test-report|capacity|deploy|tune-report|migration-report`
+    - `artifact: design|test-report|change|capacity|deploy|tune-report|migration-report`
     - `format: <artifact>@<major>`
     - `pipeline: <name>`
     - `status: draft|ready|superseded`
@@ -248,10 +249,13 @@ flowchart LR
 ### AD-12 — Versions and retired names
 
 - **Binds:** R18
-- **Prevents:** skills reporting different versions under a partial install, and a retired name coming back with a new meaning
+- **Prevents:** skills reporting different versions under a partial install, and a retired name coming back with a new meaning. A build is identified by both stamps together, `plugin-version` and `rpcn-refs-version`, since a pin roll moves the second without a release
 - **Rule:**
   - **Source of truth:** the plugin version lives in `.claude-plugin/plugin.json`.
-  - **Stamp:** a release commit stamps every SKILL.md with `metadata: { plugin-version: "<version>", rpcn-refs-version: "<newest pin>" }` and copies both into `rpcn_check`. The validator fails if a stamp differs from `plugin.json`.
+  - **Stamp:** every SKILL.md's frontmatter carries a block-style `metadata:` map with the two lines `plugin-version: "<version>"` and `rpcn-refs-version: "<newest pin>"`, which both writers rewrite in place, and `rpcn_check` carries both as `PLUGIN_VERSION` and `REFS_VERSION`. A new skill's SKILL.md starts with both lines at the current values. Each has one writer:
+    - A release commit writes `plugin-version`: in `plugin.json`, in every SKILL.md and in `PLUGIN_VERSION`.
+    - `tools/gen_refs.py` writes `rpcn-refs-version` and `REFS_VERSION` from the newest pin in `tools/rpcn_versions.txt`, the same pin it writes into the component index `tools/shared/generated/components.json`, so they move with each pin roll. The release never touches them.
+    - The validator fails a `plugin-version` or `PLUGIN_VERSION` that differs from `plugin.json`, and a `rpcn-refs-version` or `REFS_VERSION` that differs from that `pin`.
   - **Newer binary:** a skill warns before using its references when `binary` reports `newer_than_refs`.
   - **Retired names:** `retired.toml` lists renamed and removed skills. A listed name is never reused.
   - **Release:** a git tag `v<version>` on the stamp commit on `main`. `npx skills` installs from `main`.
@@ -385,7 +389,7 @@ flowchart LR
 
 | Name | Version |
 |---|---|
-| Redpanda Connect (floor / newest) | 4.100.0 / 4.115.0 (rolling) |
+| Redpanda Connect (floor / newest) | 4.100.0 / 4.123.0 (rolling; the last line of `tools/rpcn_versions.txt`) |
 | uv | 0.13.5 |
 | Python (`requires-python`) | >=3.10 shipped scripts; >=3.11 developer tools |
 | Claude Code (`claude plugin eval`) | >=2.1.269 |
