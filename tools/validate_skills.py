@@ -29,9 +29,15 @@ Each folder `skills/<skill>/` is checked, and each failure names its rule:
                Used as a component means a code span that is exactly the
                name or `<name>:`, or, in fenced code, a line whose YAML key
                is the name (`<indent>[- ]<name>:`). Plain prose never
-               matches. Only the component categories are read (inputs,
-               outputs, processors, caches, rate-limits, buffers, metrics,
-               tracers, scanners); Bloblang functions and methods are not.
+               matches. A fenced or YAML-file key is judged in the category
+               of its nearest section key above it (SECTION_CATEGORIES, such
+               as `output:` or `cache_resources:`), so it matches only if the
+               name is deprecated or removed there; a key with no section
+               above it, and a code span, match in any category. The message
+               names the category ("uses `sql` as an output"). Only the
+               component categories are read (inputs, outputs, processors,
+               caches, rate-limits, buffers, metrics, tracers, scanners);
+               Bloblang functions and methods are not.
                Fences nest as in CommonMark; in a `diff` fence only added
                and context lines count. A reference that is not `.md` is
                read as all code. Generated files and SOURCES.md are not
@@ -167,6 +173,25 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 # In fenced code: a YAML key, optionally a list item's (`- name:`).
 YAML_KEY_RE = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_-]+):(?:\s|$)")
+# A config section key, mapped to the category of the components under it
+# (ticket 10): the deprecated scan judges a fenced YAML key by its nearest one.
+SECTION_CATEGORIES = {
+    "processors": "processors", "processor_resources": "processors",
+    "input": "inputs", "inputs": "inputs", "input_resources": "inputs",
+    "output": "outputs", "outputs": "outputs", "output_resources": "outputs",
+    "cache_resources": "caches",
+    "rate_limit_resources": "rate-limits",
+    "buffer": "buffers",
+    "metrics": "metrics",
+    "tracer": "tracers",
+    "scanner": "scanners",
+}
+# How a message names one component of a category: "as an output".
+CATEGORY_NOUNS = {
+    "inputs": "an input", "outputs": "an output", "processors": "a processor",
+    "caches": "a cache", "rate-limits": "a rate limit", "buffers": "a buffer",
+    "metrics": "a metrics exporter", "tracers": "a tracer", "scanners": "a scanner",
+}
 # A facts entry's Proof bullet (AD-11) names the components it was read for,
 # such as the `sql` cache, which the facts rule checks against
 # outside-services.md; the deprecated scan skips it.
@@ -235,8 +260,9 @@ def load_retired(root: Path) -> set[str]:
     return names
 
 
-def load_deprecated(root: Path) -> dict[str, str]:
-    """Map each blocked component name to why: its categories and status."""
+def load_deprecated(root: Path) -> dict[str, dict[str, str]]:
+    """Map each blocked component name to {category: status} for the
+    categories it is deprecated or removed in; other categories are fine."""
     path = root / COMPONENTS
     where = COMPONENTS.as_posix()
     if not path.is_file():
@@ -259,8 +285,7 @@ def load_deprecated(root: Path) -> dict[str, str]:
     if not isinstance(floor, str) or not floor:
         raise SetupError(f"{where}: 'floor' must be a version string")
 
-    # name -> {status text: [categories]}
-    found: dict[str, dict[str, list[str]]] = {}
+    found: dict[str, dict[str, str]] = {}
     for category in COMPONENT_CATEGORIES:
         statuses = components.get(category, {})
         if not isinstance(statuses, dict) or not all(
@@ -272,13 +297,18 @@ def load_deprecated(root: Path) -> dict[str, str]:
             raise SetupError(f"{where}: removed_since_floor.{category} must be a list of names")
         for name, status in statuses.items():
             if status == "deprecated":
-                found.setdefault(name, {}).setdefault("deprecated", []).append(category)
+                found.setdefault(name, {})[category] = "deprecated"
         for name in gone:
-            found.setdefault(name, {}).setdefault(f"removed since {floor}", []).append(category)
-    return {
-        name: "; ".join(f"{status} ({', '.join(cats)})" for status, cats in why.items())
-        for name, why in sorted(found.items())
-    }
+            found.setdefault(name, {}).setdefault(category, f"removed since {floor}")
+    return dict(sorted(found.items()))
+
+
+def deprecated_why(statuses: dict[str, str]) -> str:
+    """'deprecated (outputs, processors)': each status with its categories."""
+    by_status: dict[str, list[str]] = {}
+    for category, status in statuses.items():
+        by_status.setdefault(status, []).append(category)
+    return "; ".join(f"{status} ({', '.join(cats)})" for status, cats in by_status.items())
 
 
 class Stamps:
@@ -366,9 +396,17 @@ def check_rpcn_check(root: Path, stamps: Stamps) -> list[dict]:
 
 
 def deprecated_uses(
-    text: str, blocked: dict[str, str], *, all_code: bool = False, skip_proof: bool = False,
-) -> list[tuple[int, str]]:
-    """(line number, name) for each blocked name used as a component.
+    text: str, blocked: dict[str, dict[str, str]], *, all_code: bool = False,
+    skip_proof: bool = False,
+) -> list[tuple[int, str, str | None]]:
+    """(line number, name, category) for each blocked name used as a component.
+
+    A YAML key in fenced code (or an all-code file) is judged by the nearest
+    section key above it at a smaller indent in the same fence or file, such
+    as `output:` or `cache_resources:` (SECTION_CATEGORIES): it is a hit only
+    if the name is deprecated or removed in that category. A key with no
+    section above it, and a code span, are hits in any category (category
+    None). Indentation is read line by line; there is no YAML parser.
 
     Fences follow CommonMark: a fence closes only on the same character, at
     least as long, with no info string, so shorter fences inside are code. In
@@ -376,8 +414,11 @@ def deprecated_uses(
     headers are skipped. With all_code, every line is fenced code. With
     skip_proof (a facts copy), a facts entry's Proof line is skipped.
     """
-    hits: list[tuple[int, str]] = []
+    hits: list[tuple[int, str, str | None]] = []
     fence: tuple[str, int, bool] | None = None  # (char, length, is diff)
+    # The YAML keys above this line that are still open: (key column, the
+    # category it is a section for, or None). Reset when a fence opens or closes.
+    sections: list[tuple[int, str | None]] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         if all_code:
             code: str | None = line
@@ -387,12 +428,14 @@ def deprecated_uses(
                 if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
                     info = m.group(2).split()
                     fence = (m.group(1)[0], len(m.group(1)), bool(info) and info[0] == "diff")
+                    sections = []
                     continue
             elif (
                 m and m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1]
                 and not m.group(2).strip()
             ):
                 fence = None
+                sections = []
                 continue
             code = line if fence is not None else None
             if fence is not None and fence[2]:
@@ -402,8 +445,14 @@ def deprecated_uses(
                     code = code[1:]
         if code is not None:
             k = YAML_KEY_RE.match(code)
-            if k and k.group(1) in blocked:
-                hits.append((lineno, k.group(1)))
+            if k:
+                key, column = k.group(1), k.start(1)  # a list item's key: after the dash
+                while sections and sections[-1][0] >= column:
+                    sections.pop()
+                category = next((c for _, c in reversed(sections) if c is not None), None)
+                if key in blocked and (category is None or category in blocked[key]):
+                    hits.append((lineno, key, category))
+                sections.append((column, SECTION_CATEGORIES.get(key)))
             continue
         if skip_proof and FACT_PROOF_LINE_RE.match(line):
             continue  # a facts entry's Proof, checked by the facts rule
@@ -413,12 +462,12 @@ def deprecated_uses(
             name = content[:-1] if content.endswith(":") else content
             if name in blocked and name not in seen:
                 seen.add(name)
-                hits.append((lineno, name))
+                hits.append((lineno, name, None))
     return hits
 
 
 def deprecated_messages(
-    path: Path, label: str, blocked: dict[str, str], *, skip_proof: bool = False,
+    path: Path, label: str, blocked: dict[str, dict[str, str]], *, skip_proof: bool = False,
 ) -> list[str]:
     try:
         text = path.read_text(encoding="utf-8")
@@ -426,12 +475,16 @@ def deprecated_messages(
         return []  # not a text file
     all_code = path.suffix != ".md"
     return [
-        f"{label}:{lineno} uses `{name}` as a component, which is {blocked[name]}"
-        for lineno, name in deprecated_uses(text, blocked, all_code=all_code, skip_proof=skip_proof)
+        f"{label}:{lineno} uses `{name}` as "
+        f"{CATEGORY_NOUNS[category] if category else 'a component'}, "
+        f"which is {deprecated_why(blocked[name])}"
+        for lineno, name, category in deprecated_uses(
+            text, blocked, all_code=all_code, skip_proof=skip_proof,
+        )
     ]
 
 
-def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, str]) -> None:
+def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, dict[str, str]]) -> None:
     files = [skill_dir / "SKILL.md"]
     copies = facts_copies(skill_dir)
     refs_dir = skill_dir / "references"
@@ -452,7 +505,7 @@ def check_deprecated(r: Report, skill_dir: Path, blocked: dict[str, str]) -> Non
             r.error("deprecated", message)
 
 
-def check_eval_prompts(root: Path, blocked: dict[str, str]) -> list[dict]:
+def check_eval_prompts(root: Path, blocked: dict[str, dict[str, str]]) -> list[dict]:
     return [
         {"rule": "deprecated", "message": message}
         for path in sorted((root / "evals").glob("*/prompt.md"))
@@ -1020,7 +1073,7 @@ def check_stray(r: Report, skill_dir: Path) -> None:
 
 def check_skill(
     skill_dir: Path, clash: set[str], retired: set[str], skills: set[str],
-    blocked: dict[str, str], stamps: Stamps,
+    blocked: dict[str, dict[str, str]], stamps: Stamps,
 ) -> Report:
     folder = skill_dir.name
     r = Report(folder)
@@ -1051,7 +1104,7 @@ def run(root: Path) -> tuple[dict, int]:
     errors: list[str] = []
     clash: set[str] = set()
     retired: set[str] = set()
-    blocked: dict[str, str] = {}
+    blocked: dict[str, dict[str, str]] = {}
     stamps = Stamps("", "")
     blocked_loaded = False
     for loader in (load_clash_list, load_retired, load_deprecated, load_pin, load_plugin_version):

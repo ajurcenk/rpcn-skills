@@ -43,16 +43,18 @@ COMPONENTS = {
     "components": {
         "inputs": {"kafka": "deprecated", "kafka_franz": "deprecated",
                    "pg_stream": "deprecated", "kafka_franz_extra": "stable",
-                   "redpanda": "stable", "generate": "stable"},
+                   "redpanda": "stable", "generate": "stable", "jira": "stable"},
         "outputs": {"kafka": "deprecated", "sql": "deprecated", "redpanda": "stable"},
-        "processors": {"sql": "deprecated", "mapping": "stable"},
-        "caches": {}, "rate-limits": {}, "buffers": {}, "metrics": {},
+        # Split by category, as in the real index (ticket 10): `sql` is a
+        # stable cache, `jira` a stable input.
+        "processors": {"sql": "deprecated", "mapping": "stable", "jira": "deprecated"},
+        "caches": {"sql": "stable"}, "rate-limits": {}, "buffers": {}, "metrics": {},
         "tracers": {}, "scanners": {},
         "bloblang-functions": {"meta": "deprecated", "count": "deprecated"},
         "bloblang-methods": {"parse_timestamp": "deprecated"},
     },
     "removed_since_floor": {
-        "inputs": ["old_gone"], "outputs": [], "processors": [],
+        "inputs": ["old_gone"], "outputs": ["old_out"], "processors": [],
         "bloblang-functions": ["gone_fn"],
     },
 }
@@ -646,6 +648,75 @@ class Deprecated(TreeCase):
     def test_non_markdown_reference_is_all_code(self) -> None:
         (self.skill / "references" / "example.yaml").write_text("input:\n  kafka:\n    topics: [a]\n")
         self.assert_rule_error("rpcn-test", "deprecated", fragment="references/example.yaml:2 ")
+
+    # Ticket 10: a fenced key is judged by the category of its section.
+
+    def deprecated_errors(self) -> list[str]:
+        code, out = self.validate()
+        return [e["message"] for e in self.report(out, "rpcn-test")["errors"]
+                if e["rule"] == "deprecated"]
+
+    def test_stable_in_its_category_passes(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ncache_resources:\n  - label: x\n    sql:\n"
+                       "      dsn: x\n```\n")
+        self.assert_passes()
+
+    def test_deprecated_in_its_category_fails(self) -> None:
+        self.write_ref("# guide\n\n```yaml\noutput:\n  sql:\n    dsn: x\n```\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated",
+            fragment="references/guide.md:5 uses `sql` as an output, "
+                     "which is deprecated (outputs, processors)",
+        )
+
+    def test_nearest_section_wins(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ninput:\n  generate: {}\n  processors:\n"
+                       "    - jira:\n        x: 1\n```\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated",
+            fragment="references/guide.md:7 uses `jira` as a processor, "
+                     "which is deprecated (processors)",
+        )
+
+    def test_stable_input_passes(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ninput:\n  jira:\n    x: 1\n```\n")
+        self.assert_passes()
+
+    def test_key_with_no_section_fails_in_any_category(self) -> None:
+        self.write_ref("# guide\n\n```yaml\nsql:\n  dsn: x\n```\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated",
+            fragment="references/guide.md:4 uses `sql` as a component, "
+                     "which is deprecated (outputs, processors)",
+        )
+
+    def test_code_span_fails_in_any_category(self) -> None:
+        self.write_ref("# guide\n\nCache with `sql` here.\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated", fragment="references/guide.md:3 uses `sql` as a component",
+        )
+
+    def test_removed_in_its_category_fails(self) -> None:
+        self.write_ref("# guide\n\n```yaml\noutput:\n  old_out:\n    x: 1\n```\n")
+        self.assert_rule_error(
+            "rpcn-test", "deprecated",
+            fragment="references/guide.md:5 uses `old_out` as an output, "
+                     "which is removed since 4.100.0 (outputs)",
+        )
+
+    def test_fence_resets_sections(self) -> None:
+        self.write_ref("# guide\n\n```yaml\ncache_resources:\n  - label: x\n    sql: {}\n```\n\n"
+                       "```yaml\nsql:\n  dsn: x\n```\n")
+        msgs = self.deprecated_errors()
+        self.assertEqual(len(msgs), 1, msgs)
+        self.assertIn("references/guide.md:10 uses `sql` as a component", msgs[0])
+
+    def test_yaml_file_judges_by_section(self) -> None:
+        (self.skill / "references" / "example.yaml").write_text(
+            "cache_resources:\n  - label: c\n    sql: {}\noutput:\n  sql: {}\n")
+        msgs = self.deprecated_errors()
+        self.assertEqual(len(msgs), 1, msgs)
+        self.assertIn("references/example.yaml:5 uses `sql` as an output", msgs[0])
 
     def test_sources_and_generated_not_scanned(self) -> None:
         (self.skill / "references" / "SOURCES.md").write_text("`kafka`\n")

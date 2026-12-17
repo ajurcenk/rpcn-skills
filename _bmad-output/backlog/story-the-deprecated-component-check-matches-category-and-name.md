@@ -6,7 +6,7 @@ parent: none
 covers: []
 after: []
 assignee: ""
-refined: false
+refined: true
 hitl: false
 risk: low
 ---
@@ -25,6 +25,21 @@ Verify: validator tests show:
 - a bare `` `kafka` `` still fails;
 - the two "Kafka Connect" negatives still pass;
 - today's tree passes.
+
+1. **A key under a section is judged in that section's category** (epic 4 R2)
+   **Given** a blocked name used as a YAML key in fenced code or a YAML file, under a section key such as `processors`, `cache_resources`, `input` or `output` (the nearest one above it at a smaller indent)
+   **When** the validator scans it
+   **Then** it fails only if the name is deprecated or removed in that section's category, naming the category
+
+2. **Everything else keeps today's rule** (epic 4 R2)
+   **Given** a blocked name in a code span, or a YAML key with no section above it
+   **When** the validator scans it
+   **Then** it fails if the name is deprecated or removed in any category, as today
+
+3. **Today's tree still passes, and the old cases still hold**
+   **Given** the repository at the baseline, and the existing deprecated-rule tests
+   **When** the validator and its tests run
+   **Then** all pass, including `` `kafka` `` failing and the two "Kafka Connect" negatives passing
 
 ## References
 

@@ -3,7 +3,7 @@ title: 'The pin-roll job supersedes old rolls and checks what it proposes'
 type: 'feature'
 ticket: '9'
 created: '2026-12-16'
-status: 'built'
+status: done
 baseline_revision: 'f7630093927ee871fa5d05d9487077a22178e3c7'
 route: 'full'
 route_source: 'auto'
