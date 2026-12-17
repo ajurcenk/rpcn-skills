@@ -8,7 +8,7 @@ scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, th
 status: final
 created: '2026-10-22'
 updated: '2026-12-17'
-binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20]
+binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
 companions:
@@ -100,7 +100,7 @@ flowchart LR
     - **Fetch:** `raw.githubusercontent.com` only, standard library, a per-request timeout and a 512 KiB cap, `GITHUB_TOKEN` sent when set and never required, no on-disk cache.
     - **Data:** `{"repo", "tag", "benthos_version", "path", "url", "licence", "text"}`, with `licence` read from the file's header (Apache-2.0, RCL or MIT).
     - **Exit 2**, each with its own `errors` message: no network or a TLS failure, rate limited, not a release version, tag not found, component not indexed, file not found, and a file that doesn't register the component.
-    - **Tests:** CI tests run offline against a fixture tree through a test-only base-URL variable.
+    - **Tests:** CI tests run offline against a fixture tree through a test-only base-URL variable. The no-network eval case sets its `EVAL_`-prefixed form to an unreachable address (AD-13).
   - **Exit codes:** `0` when `ok`, `1` when a check failed, `2` for a usage or environment error (binary missing, below 4.100.0, bad arguments).
   - **Lint output:** lint has no JSON mode, verified on both pins, so `rpcn_check` parses its text output into `errors`.
   - **Arguments** are fixed:
@@ -328,7 +328,7 @@ flowchart LR
 - **Binds:** R8, R10, R11, R20, every skill, and every story that writes references
 - **Prevents:** two skills shipping the same fact from different sources with different answers, and a skill trusting a checkout or a doc page over the user's binary
 - **Rule:**
-  - **At runtime**, a skill takes every fact the binary can report (components, fields, defaults, required and deprecated status, lint and Bloblang results) from `rpcn_check` (AD-4), or from the AD-11 generated references. Its own `references/` hold only what the binary can't report, and never restate a field, default or deprecation. Skills never fetch RPCN source code, docs, or doc tools such as the Redpanda Docs MCP while they run. The one exception is `rpcn-explain`, under AD-16: source files at the user's tag through `rpcn_check source` only, and the Redpanda Docs MCP when the client has it.
+  - **At runtime**, a skill takes every fact the binary can report (components, fields, defaults, required and deprecated status, lint and Bloblang results) from `rpcn_check` (AD-4), or from the AD-11 generated references. Its own `references/` hold only what the binary can't report, and never restate a field, default or deprecation. Skills never fetch RPCN source code, docs, or doc tools such as the Redpanda Docs MCP while they run. The one exception is `rpcn-explain`, under AD-16: source files at the user's tag through `rpcn_check source` only. The Redpanda Docs MCP is not used in v1 (AD-16).
   - **Classify a fact by what it claims, not by which skill uses it.** Any statement of what RPCN does is a behaviour fact, even inside Design, Deploy or Tune guidance. The docs supply only recommendations, and each recommendation names the behaviour fact it rests on. A behaviour fact that more than one skill uses lives once in `tools/shared/` and is copied (AD-2).
   - **Each kind of fact has one source**, distilled at authoring time:
 
@@ -354,7 +354,7 @@ flowchart LR
 
 ### AD-16 — Component questions: precedence and sources
 
-- **Binds:** `rpcn-explain`, `rpcn_check source`, `tools/shared/facts/`, the siblings' "Not for" lines (AD-9), evals (AD-13)
+- **Binds:** R23, `rpcn-explain`, `rpcn_check source`, `tools/shared/facts/`, the siblings' "Not for" lines (AD-9), evals (AD-13)
 - **Prevents:** a component question ("can the `redpanda` cache back a `dedupe`?") answered from model memory, and two skills giving different answers to the same question
 - **Rule:**
   - **The skill:** `rpcn-explain` answers questions about components and their fields: whether two components work together, which component fits a need, what a field or default does. It writes nothing in the user's project and is not a pipe in the artifact chain (AD-6). It may read a pipeline file the user names, read-only. Designing, writing, testing or changing a pipeline stays with its sibling, which it names in its reply.
@@ -362,10 +362,11 @@ flowchart LR
     1. **The user's binary**, through `rpcn_check`: `list`, `fields`, `lint`, and a bounded `run` on a config it writes to a temporary folder outside the project, whose input is `generate` or a file and which uses no component on the outside-services list.
     2. **Curated facts**, inside the version range their entry was proved on: the facts files and failure modes copied from `tools/shared/`, each with a `SOURCES.md` row.
     3. **Source at the user's version**, through `rpcn_check source`: the component files the question names, then at most 5 more files by `--path` along the code path that settles it (as `dedupe` → the cache's `add`).
-    4. **The Redpanda Docs MCP**, only when the client has it: prose, examples, Cloud support and licence flags. Never required.
+    4. **The Redpanda Docs MCP**, only when the client has it: prose, examples, Cloud support and licence flags. Never required. Not used in v1, since evals can't rely on it: a later story adds it, and the `docs` label is unused until then.
 
     The model's own memory is never a source, in any skill: a sibling that can't settle a component's behaviour from its references or the binary records it as an open question that names `rpcn-explain`. `rpcn-explain`'s `shared.txt` lists every facts file and failure-modes source. A curated fact outside its range ranks below source at the user's tag. On a conflict, the higher source wins, and the answer says so.
   - **Labels:** every claim says how it is known, as one of `binary <version>`, `curated fact <low>–<high>`, `source <repo> <tag>`, `docs <URL> <date>`, or `not known`. A question nothing settles gets `not known` and what would settle it, never a guess. A path the index or `--path` can't reach is `not known`.
+  - **Gaps:** the reply for a `not known` claim names what would settle it and offers a ready-to-paste GitHub issue text, which the user may file. Nothing is logged locally or filed automatically. Maintainers turn reported gaps into eval cases and fact stories.
   - **Outside systems:** a run that touches the user's brokers, databases or cloud stores is offered with its exact config and never done unasked. Without network, the answer comes from the binary and the curated facts, and names what it could not check.
   - **Headless (AD-8):** `artifacts` is empty, and each check the answer ran is in `checks`. Each `not known` claim is an `open_questions` entry. `blocked` only when `binary` fails or is below the floor.
   - **Promotion:** an answer that rests on source or docs alone is a candidate fact. A maintainer story proves it (AD-15) and adds it to `tools/shared/facts/`. `rpcn-explain` never writes to the repo.
@@ -436,7 +437,7 @@ rpcn-skills/
 | R16 Hand-offs | user project | AD-6, AD-7 |
 | R17 Headless | every SKILL.md, `binary`, scenario runner | AD-8, AD-13 |
 | R18 Versioning | `plugin.json`, stamps, `retired.toml` | AD-10, AD-12 |
-| Component questions (no R yet) | `skills/rpcn-explain`, `rpcn_check source`, `tools/shared/facts/` | AD-4, AD-15, AD-16 |
+| R23 Component questions | `skills/rpcn-explain`, `rpcn_check source`, `tools/shared/facts/` | AD-4, AD-15, AD-16 |
 
 ## Deferred
 
@@ -453,7 +454,5 @@ rpcn-skills/
 - **Claude Code plugin marketplace install:** out of scope (user decision 2026-11-03). `npx skills` is the only user channel (AD-1).
 - **Release stamp and the eval record (open):** AD-12's stamp commit, and a weekly pin-roll that changes synced references, both change AD-14's skills hash, so neither can merge without a new local eval run. Epic 4 decides, before its stamp work, whether the stamp keys are left out of the hash and who runs evals for a pin-roll PR, including the AD-15 re-proofs it triggers. That decision also covers what the stamp edits (the shared `rpcn_check` source or the copies), and whether the eval-record hash should also cover `evals/` and `tools/eval_gate.py`.
 - **What users install (open):** `npx skills` installs from `main`, so between releases users get unreleased content under the last version stamp. Epic 4 picks one: treat every merge that changes `skills/` as a release, or pin the install to a tag. It also decides how a retired skill's folder is removed from users' installs.
-- **How `rpcn-explain` gaps reach maintainers (open):** an eval case, an issue or a log. The `rpcn-explain` epic decides.
 - **Bloblang functions and methods in the source index:** later. Until then `rpcn-explain` answers them from `blobl` runs on the binary and labels the rest `not known`.
-- **A requirement for component questions:** no initiative R binds AD-16 yet. Sofia adds one before the `rpcn-explain` epic is sliced.
 - **The trigger gate's setup:** decided on 2026-11-05 and moved into AD-13 ("What users install").
