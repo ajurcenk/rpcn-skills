@@ -11,6 +11,7 @@ Skills in this release:
 | `rpcn-design` | Writes a design note for a pipeline from a plain request: its components (checked against your binary), error handling with a DLQ and retries, and open decisions, for `rpcn-author` to build from |
 | `rpcn-author` | Writes a new pipeline from a plain request, using only the components and fields your binary reports, and lints it until clean |
 | `rpcn-test` | Lints a pipeline, explains each error with a proposed fix and writes a test report; also finds your Redpanda Connect binary and reports its path and version |
+| `rpcn-explain` | Answers a question about components and their fields ("can the `redpanda` cache back a `dedupe`?") from your binary and curated facts, labels how each claim is known, and writes no file |
 
 ## Install
 

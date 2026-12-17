@@ -1320,6 +1320,24 @@ class RealRepo(unittest.TestCase):
         # accepted, as failure-modes.md's is.
         self.assertEqual(rep["warnings"], [FAILURE_MODES_UNNAMED, HANDOFF_HEADER_UNNAMED])
 
+    def test_rpcn_explain_has_no_warnings(self) -> None:
+        # Epic 9 story 1: the new skill is clean. SKILL.md names every
+        # reference, both failure-modes copies included (the design one at
+        # its own destination), and it carries the caches facts.
+        code, out = run_validate(REPO_ROOT)
+        self.assertEqual(code, 0, out)
+        rep = next(s for s in out["skills"] if s["skill"] == "rpcn-explain")
+        self.assertEqual(rep["errors"], [])
+        self.assertEqual(rep["warnings"], [])
+        shared = (REPO_ROOT / "skills" / "rpcn-explain" / "shared.txt").read_text()
+        for line in ("facts/caches.md references/caches.md",
+                     "failure-modes/author-test.md references/failure-modes.md",
+                     "failure-modes/design.md references/failure-modes-design.md",
+                     # its `sql` (cache) line passes the deprecated scan, which
+                     # judges an outside-services line in the category it names
+                     "facts/outside-services.md references/outside-services.md"):
+            self.assertIn(line, shared)
+
     def test_every_skill_has_a_failure_mode_naming_its_issue(self) -> None:
         # Story 4.8 acceptance: the validator passes and each skill's
         # failure-modes.md names its GitHub issue.
@@ -1344,6 +1362,29 @@ class RealRepo(unittest.TestCase):
                 self.assertIn(name, ids, f"{ref}: cites {name}, which is no facts file")
                 self.assertIn(fact_id, ids[name], f"{ref}: cites {fact_id!r}, which {name} has no entry for")
         self.assertGreater(cited, 0)
+
+
+class OutsideServicesLines(unittest.TestCase):
+    """deprecated_uses judges an outside-services line, in a facts copy
+    (skip_proof), in the category it names (epic 9 story 1)."""
+
+    BLOCKED = {"sql": {"outputs": "deprecated", "processors": "deprecated"},
+               "foo": {"caches": "deprecated"}}
+    TEXT = "# Outside services\n\n- `sql` (cache)\n- `foo` (cache)\n"
+
+    def uses(self, skip_proof: bool) -> list:
+        sys.path.insert(0, str(SCRIPT.parent))
+        try:
+            import validate_skills
+        finally:
+            sys.path.remove(str(SCRIPT.parent))
+        return validate_skills.deprecated_uses(self.TEXT, self.BLOCKED, skip_proof=skip_proof)
+
+    def test_facts_copy_uses_the_named_category(self) -> None:
+        self.assertEqual(self.uses(True), [(4, "foo", "caches")])
+
+    def test_other_files_keep_the_code_span_rule(self) -> None:
+        self.assertEqual(self.uses(False), [(3, "sql", None), (4, "foo", None)])
 
 
 FAILURE_MODES_UNNAMED = {

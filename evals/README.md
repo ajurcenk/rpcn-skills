@@ -1,6 +1,6 @@
 # Evals
 
-## Trigger suites for `rpcn-test`, `rpcn-author` and `rpcn-design` (R12, AD-13)
+## Trigger suites for `rpcn-test`, `rpcn-author`, `rpcn-design` and `rpcn-explain` (R12, AD-13)
 
 These cases measure whether Claude picks the right skill from the ways
 developers actually phrase requests, and whether it stays quiet on requests
@@ -18,6 +18,8 @@ Skill tool was called for. Nothing else is graded.
 | 7 positives | `rpcn-design__trigger_<slug>/` | `graders/fired.md` | `Skill` is called with `rpcn-design` |
 | 1 out-of-repo negative | `rpcn-design__miss_kafka_streams/` | `graders/not-fired.md` (same bounds) | no `rpcn-*` skill is ever called |
 | 5 sibling negatives | `rpcn-design__miss_{write_yaml,lint_pipeline,change_pipeline,apply_design_change,test_pipeline}/` | `graders/not-fired.md` (same bounds) | `rpcn-design` is never called |
+| 3 positives | `rpcn-explain__trigger_{dedupe_cache,field_default,cache_restart}/` | `graders/fired.md` | `Skill` is called with `rpcn-explain` |
+| 4 sibling negatives | `rpcn-explain__miss_{design_pipeline,write_pipeline,lint_pipeline,binary_version}/` | `graders/not-fired.md` (same bounds) | `rpcn-explain` is never called |
 
 There are two kinds of near-miss negative (decision 2026-11-06):
 
@@ -35,7 +37,10 @@ There are two kinds of near-miss negative (decision 2026-11-06):
   note (`rpcn-design`'s) for `rpcn-author`; and a request for the pipeline
   YAML, to change an existing pipeline or to apply a design change to it
   (`rpcn-author`'s), or a lint or a test against the design note
-  (`rpcn-test`'s) for `rpcn-design`. They assert only
+  (`rpcn-test`'s) for `rpcn-design`; and a design request
+  (`rpcn-design`'s), a request for the pipeline YAML (`rpcn-author`'s),
+  and a lint request or a question about the binary's version
+  (`rpcn-test`'s) for `rpcn-explain`. They assert only
   that their own skill stayed silent (`input_match` on that skill's name). The
   sibling firing is the right answer, and the sibling's own positives cover it.
 
@@ -70,6 +75,14 @@ The change and describe positives (stories 8.1 and 8.5) are listed the same way:
 | `rpcn-author__trigger_apply_design_change` | contains "apply the design change …" verbatim |
 | `rpcn-design__trigger_describe_pipeline` | close paraphrase of "describe my pipeline orders.yaml" ("describe my Redpanda Connect pipeline `pipes/orders.yaml`") |
 | `rpcn-design__trigger_describe_existing` | new phrasing ("what does my pipeline `pipes/orders.yaml` do? Write it up as a design note") |
+
+The `rpcn-explain` positives (epic 9 story 1) echo its description's phrases:
+
+| Case | Relation to the description |
+|---|---|
+| `rpcn-explain__trigger_dedupe_cache` | close paraphrase of "can the redpanda cache back a dedupe" |
+| `rpcn-explain__trigger_cache_restart` | close paraphrase of "which cache survives a restart" |
+| `rpcn-explain__trigger_field_default` | close paraphrase of "what is the default of this field" and "what does drop_on_err do" |
 
 ## Run it
 

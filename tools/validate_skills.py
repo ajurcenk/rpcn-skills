@@ -412,7 +412,8 @@ def deprecated_uses(
     least as long, with no info string, so shorter fences inside are code. In
     a `diff` fence the one-character prefix is dropped, and removed lines and
     headers are skipped. With all_code, every line is fenced code. With
-    skip_proof (a facts copy), a facts entry's Proof line is skipped.
+    skip_proof (a facts copy), a facts entry's Proof line is skipped, and an
+    outside-services line (`- `x` (cache)`) is judged in the category it names.
     """
     hits: list[tuple[int, str, str | None]] = []
     fence: tuple[str, int, bool] | None = None  # (char, length, is diff)
@@ -456,6 +457,12 @@ def deprecated_uses(
             continue
         if skip_proof and FACT_PROOF_LINE_RE.match(line):
             continue  # a facts entry's Proof, checked by the facts rule
+        o = OUTSIDE_LINE_RE.match(line) if skip_proof else None
+        if o:
+            # an outside-services line names its category: `sql` (cache)
+            if o.group(1) in blocked and f"{o.group(2)}s" in blocked[o.group(1)]:
+                hits.append((lineno, o.group(1), f"{o.group(2)}s"))
+            continue
         seen: set[str] = set()
         for span in CODE_SPAN_RE.finditer(line):
             content = span.group(2).strip()

@@ -39,8 +39,9 @@ GIT_ENV = {
     "GIT_COMMITTER_NAME": "release-test", "GIT_COMMITTER_EMAIL": "release-test@example.invalid",
     "GIT_TERMINAL_PROMPT": "0",
 }
-COPIES = [f"skills/{s}/scripts/rpcn_check.py" for s in ("rpcn-author", "rpcn-design", "rpcn-test")]
-SKILL_MDS = [f"skills/{s}/SKILL.md" for s in ("rpcn-author", "rpcn-design", "rpcn-test")]
+SKILLS = ("rpcn-author", "rpcn-design", "rpcn-explain", "rpcn-test")
+COPIES = [f"skills/{s}/scripts/rpcn_check.py" for s in SKILLS]
+SKILL_MDS = [f"skills/{s}/SKILL.md" for s in SKILLS]
 STAMPED = sorted([release.PLUGIN_JSON_REL, release.RPCN_CHECK_REL, *SKILL_MDS, *COPIES])
 
 
@@ -228,7 +229,7 @@ class Prepare(Repo):
         # Green at HEAD: the stamp's value sits on a continuation line, which YAML reads as
         # "0.1.0". The writer replaces only the key line, leaving `"0.1.0"` dangling after
         # the new value, so the frontmatter no longer parses: only the stamp turns it red.
-        path = self.root / SKILL_MDS[2]
+        path = self.root / SKILL_MDS[SKILLS.index("rpcn-test")]
         text = path.read_text()
         path.write_text(text.replace('  plugin-version: "0.1.0"\n', '  plugin-version:\n    "0.1.0"\n', 1))
         self.commit_and_push("stamp value on a continuation line")
