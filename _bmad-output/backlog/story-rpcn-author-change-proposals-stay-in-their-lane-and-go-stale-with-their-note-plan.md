@@ -3,7 +3,7 @@ title: "rpcn-author's change proposals stay in their lane and go stale with thei
 type: 'feature'
 ticket: '11'
 created: '2026-12-17'
-status: 'built'
+status: done
 baseline_revision: '838a6811ed53195309a299cddaab8acad35efb0c'
 route: 'full'
 route_source: 'auto'

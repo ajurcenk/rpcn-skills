@@ -1,0 +1,102 @@
+# Epic 9, Component questions: stories in build order.
+# Two lanes: the skill (1, 4, 5, 7, 8, which edit skills/rpcn-explain or a sibling) and the tooling (2, 3, which edit rpcn_check, gen_refs and pin_roll).
+# Story 4 joins them. Story 6 is a facts-only story.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Tracer: rpcn-explain answers a component question from the binary and the curated facts"
+description = "Adds the eighth skill, skills/rpcn-explain, installable through npx skills, with its shared.txt listing every facts file and failure-modes source (the validator's one-failure-modes-line rule changes, or the sources merge; this story decides), and the AD-12 stamps.\n\nThe skill answers a question about components and their fields from rpcn_check (binary, list, fields, lint, and a bounded run on a temporary config with generate or a file input and no outside-services component) and from the curated facts within their range.\n\nEvery claim is labelled binary <version>, curated fact <low>–<high> or not known. A not-known claim names what would settle it and offers a ready-to-paste GitHub issue text.\n\nIt writes nothing in the project. Headless, artifacts is empty, each check it ran is in checks, each not-known claim is an open_questions entry, and it is blocked only when binary fails or is below the floor.\n\nNo source reading yet. Its own eval record. The existing all-rpcn-* negatives (such as rpcn-test__miss_explain_bloblang, *__miss_broker_health, *__miss_kafka_connect, rpcn-design__miss_kafka_streams) are reviewed so they stay misses."
+verify = "On the newest pin, a headless scenario in the local test project, \"Can the redpanda cache back a dedupe?\":\n- the reply says redpanda lets every repeat through and recommends no ristretto;\n- it carries a binary and a curated fact label;\n- status complete with empty artifacts;\n- no file is written in the project.\nThe validator passes for the new skill, and the trigger gate passes at accuracy 1.0 with a component-question positive and a near-miss negative for each sibling rpcn-explain's Not for names (AD-13)."
+covers = ["R1"]
+after = ["4.10"]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 2
+type = "story"
+title = "rpcn_check source and the per-pin source index"
+description = "gen_refs writes tools/shared/generated/source-index.json. For each AD-5 pin, it maps every list component, under its name and category, to its repo (connect or benthos) and the file that registers it:\n- connect wins when both register a name;\n- build-tagged variants are skipped;\n- config templates are indexed by their template file.\n\nrpcn_check gains source <category> <name> and source --path <repo> <path>, following AD-4:\n- tags: connect v<version> only for a plain version, benthos from connect's go.mod at that tag;\n- fetch: raw.githubusercontent.com only, standard library, a per-request timeout, a 512 KiB cap, GITHUB_TOKEN sent when set, no on-disk cache;\n- data as SCHEMA.md gives it, with the licence read from the file header (story 4 relies on it);\n- exit 2 when rate limited, the tag is not found, or the file doesn't register the component.\n\nIt also says where rpcn_check source finds the index inside an installed skill (story 4 adds the shared.txt line). No skill wording change, but the synced rpcn_check copies change the skills hash: its own eval record."
+verify = "Offline rpcn_check tests with recorded replies cover:\n- a connect component;\n- a benthos component (the benthos tag from go.mod);\n- --path;\n- a non-plain version refused;\n- the size cap;\n- a timeout;\n- an unknown component;\n- the licence field;\n- rate limited, tag not found, and a file that doesn't register the component.\ngen_refs tests cover the index rules on fake trees. gen_refs --check passes on both pins, a passing eval record matches the skills, and CI is green."
+covers = ["R2"]
+after = ["4.1"]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 3
+type = "story"
+title = "The pin-roll job checks the source index's coverage"
+description = "pin_roll fails a roll when a component the new pin lists has no source-index entry, or an entry's path is missing at the new tag. Its PR body names each gap, and the roll checklist gains the item."
+verify = "pin_roll tests with offline fakes cover:\n- full coverage passes;\n- a missing entry fails, naming the component;\n- a path missing at the tag fails, naming the path.\nCI is green."
+covers = ["R3"]
+after = [2, "4.2"]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "rpcn-explain reads source at the user's tag when the binary and facts don't settle it"
+description = "When the binary and the curated facts leave a question open, rpcn-explain reads the component's file with rpcn_check source, then at most 5 more files with --path along the code path that settles it.\n\nThose claims are labelled source <repo> <tag>. A curated fact outside its range ranks below source at the user's tag, and on a conflict the higher source wins and the answer says so.\n\nA Redpanda Community License file informs the answer in its own words and is never quoted beyond identifiers. A path the index or --path can't reach is not known.\n\nrpcn-explain's shared.txt gains the source index. The local test project's runner gains the expect keys this story needs (a Bash call contains, at most N such calls)."
+verify = "On the newest pin, a headless scenario whose question only source settles:\n- the reply carries a source connect v<pin> or source benthos v<tag> label;\n- the Bash calls show rpcn_check source;\n- the --path fetches are at most 5;\n- no file is written in the project.\nA second scenario's question sets a curated fact against source and gets the answer naming which source won. A third asks about something the index lacks (a Bloblang method, deferred from the index) and gets not known with what would settle it. No reply quotes a Redpanda Community License file beyond identifiers. The new runner keys have unit tests."
+covers = ["R4"]
+after = [1, 2]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 5
+type = "story"
+title = "rpcn-explain offers runs against outside systems and answers without network"
+description = "A check that would touch the user's brokers, databases or cloud stores is offered with its exact config and never run unasked.\n\nWith no network (source fetches fail), the answer comes from the binary and the curated facts and names each claim it could not check as not known.\n\nThis story owns the no-network simulation: an EVAL_-prefixed override that points rpcn_check source at an unreachable address (AD-13), with a one-line spine note."
+verify = "On the newest pin, headless scenarios:\n- a question about the redpanda cache against the user's cluster gets the offered config in the reply, and no Bash call runs it;\n- with source fetches failing (the EVAL_ override), the reply labels the unchecked claims not known, and status is complete."
+covers = ["R5"]
+after = [4]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 6
+type = "story"
+title = "The redpanda cache's produce timing is a curated fact"
+description = "A maintainer story under AD-15: read connect's redpanda cache source (an outside-services component) at 4.100.0 and the newest pin. Add a facts entry to tools/shared/facts/caches.md for when set, add and delete produce to the topic:\n- sent at once or buffered;\n- acknowledged before the call returns;\n- a tombstone on delete.\nIt has a SOURCES.md row and is synced into every skill that carries caches.md. No skill wording change, but the synced copies change the skills hash."
+verify = "The validator's facts rules pass (Applies to 4.100.0–<newest pin>, a source-reading Proof naming the file, a SOURCES.md row). sync_shared --check passes, a passing eval record matches the skills, and CI is green."
+covers = ["R8"]
+after = ["4.10"]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "The siblings name rpcn-explain in Not for and Next"
+description = "rpcn-design, rpcn-author and rpcn-test name rpcn-explain in their description's \"Not for\" and in Next (AD-9). A sibling that can't settle a component's behaviour from its references or the binary records an open question naming rpcn-explain.\n\nThe AD-9 caps hold:\n- rpcn-test's description is trimmed (7 characters of room);\n- SKILL.md Next detail moves into references where room is short (rpcn-test 6, rpcn-design 18, rpcn-author 22).\nThe exact wording is decided in this story."
+verify = "The validator passes (every description at or under 1,024, every SKILL.md at or under 4,803). The trigger gate passes at accuracy 1.0, with near-miss negatives for design, author and test requests and component-question positives for rpcn-explain. A scenario has a sibling meet a component behaviour it can't settle and record an open question naming rpcn-explain. Every sibling's existing scenarios still pass in the eval record."
+covers = ["R6"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Component-question evals grade answers and their labels"
+description = "The local test project's runner gains an [answer] table in expect.toml (must_match, must_not_match, labels_required), with unit tests.\n\nAnswer cases are added:\n- the redpanda cache and dedupe question;\n- \"Does the Redpanda cache support TTL?\" (no per-key TTL, the topic's retention decides; binary and curated fact labels);\n- \"When does the Redpanda cache send data to the topic?\" (the curated fact from story 6);\n- \"which cache writes to Kafka, and when?\", a reworded case that names no component, whose result is recorded for the code-search decision and kept out of the pass gate.\n\nThen the shared eval record."
+verify = "The test project's tests pass, including the [answer] table's. The eval record passes with trigger accuracy 1.0 and every graded answer case 2/2, and the reworded case's result is written into the epic's Notes."
+covers = ["R7"]
+after = [1, 4, 5, 6, 7]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Refactor sweep"
+description = "Cleanup only, scoped at its start from the epic's plans and the review findings they deferred. Scope pushed out of another story is a new story."
+verify = "Every tools/ suite and the test project's tests pass on both pins; the validator, sync_shared --check and gen_refs --check pass; and the eval record still passes if skills/ changed."
+covers = []
+after = [1, 2, 3, 4, 5, 6, 7, 8]
+hitl = false
+risk = "low"
