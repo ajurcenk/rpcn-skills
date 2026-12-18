@@ -21,8 +21,7 @@ Name a field (such as `max_retries`, `batching.count`, `max_in_flight`)
 only when Step 4's `fields` output for that component lists it; otherwise
 state the value as intent ("retried 3 times", "in batches of 100").
 Describe each failure target as intent: where the message goes. State no
-behaviour beyond an entry's Basis (such as how a sink's own retry field
-adds up with `retry`). Building the chain is rpcn-author's job.
+behaviour beyond an entry's Basis. Building the chain is rpcn-author's job.
 
 ## 1. DLQ for failed writes
 
@@ -77,12 +76,19 @@ adds up with `retry`). Building the chain is rpcn-author's job.
   that a write is not retried (a sink's own retry field keeps its default).
 - **Note (Error handling):** how many times the sink is retried before the
   message goes on to the DLQ (pattern 1). Name `max_retries: <N>` when
-  `fields outputs retry` lists it; otherwise write "retried <N> times".
+  `fields outputs retry` lists it; otherwise write "retried <N> times". When
+  `fields outputs <sink>` lists a retry field of the sink's own with a
+  default above 0 (`http_client`'s `retries`), also say that field is `0`,
+  so `max_retries` is the only count.
 - **Components:** `output | retry | Retry <sink> up to <N> times`, wrapping
-  the sink, inside the `fallback` when pattern 1 applies.
+  the sink, inside the `fallback` when pattern 1 applies; the sink's row
+  names its own retry field as `0` in the same case (such as
+  `output | http_client | Post each order, retries: 0`).
 - **Basis:** SOURCES: `retry` then `fallback`. A `retry` output tries its
   output again up to `max_retries` times (1 + `max_retries` attempts), then
-  fails, so a surrounding `fallback` takes the message.
+  fails, so a surrounding `fallback` takes the message. SOURCES: a sink's own
+  retries inside `retry`. A sink that retries on its own retries again on
+  each of the `retry`'s attempts.
 
 ## 4. Batching
 

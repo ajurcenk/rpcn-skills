@@ -3939,6 +3939,53 @@ class RealBinaryCommandsTest(unittest.TestCase):
                 code, out = self.check(b, "lint", name, cwd=self.tmp)
                 self.assertEqual(code, 0, (name, out))
 
+    def test_pattern_retry_counts_a_sinks_own_retries(self) -> None:
+        """patterns.md (pattern 3) and rpcn-author's design-note.md (Error
+        handling), backlog bug 15: `http_client`'s own `retries` defaults to 3,
+        and a `retry` output wrapping it multiplies the attempts. With
+        `max_retries: 1` a local server that always answers 500 sees 8 posts
+        ((1 + 1) x (1 + 3)); with `retries: 0` it sees 2 (1 + max_retries)."""
+        hits = [0]
+
+        class Always500(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                hits[0] += 1
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(500)
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Always500)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+
+        def config(own: str) -> str:
+            return (
+                "logger:\n  level: none\n"
+                "input:\n  stdin: {}\n"
+                "output:\n  fallback:\n"
+                "    - retry:\n        max_retries: 1\n"
+                "        backoff:\n          initial_interval: 10ms\n          max_interval: 20ms\n"
+                "        output:\n          http_client:\n"
+                f"            url: http://127.0.0.1:{port}/\n            verb: POST\n"
+                f"            retry_period: 10ms\n{own}"
+                "    - drop: {}\n"
+            )
+
+        for b in self.each():
+            code, out = self.check(b, "fields", "outputs", "http_client")
+            self.assertEqual(code, 0, out)
+            fields = {f["path"]: f for f in out["data"]["fields"]}
+            self.assertEqual(fields["retries"].get("default"), 3)
+            for own, want in (("", 8), ("            retries: 0\n", 2)):
+                hits[0] = 0
+                self._run_pattern(b, "retry_own", config(own), ['{"id":"a"}'])
+                self.assertEqual(hits[0], want, own or "the default retries")
+
     def test_fact_dedupe_description_warns_at_least_once(self) -> None:
         """The `dedupe` processor's description, as the binary reports it, warns
         that a distributed cache voids at-least-once delivery: it keeps a key
