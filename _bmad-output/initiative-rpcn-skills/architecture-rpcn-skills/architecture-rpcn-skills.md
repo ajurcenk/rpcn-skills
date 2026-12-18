@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-17'
+updated: '2026-12-18'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -98,7 +98,7 @@ flowchart LR
     - `source <category> <component>` returns the component's file from the generated source index. `source --path <repo> <path>` returns another file in the same repo, at the same tag.
     - **Tags:** connect `v<version>` from the binary's version, only when it matches `^\d+\.\d+\.\d+$`; benthos from connect's `go.mod` at that tag. Never another tag or branch.
     - **Fetch:** `raw.githubusercontent.com` only, standard library, a per-request timeout and a 512 KiB cap, `GITHUB_TOKEN` sent when set and never required, no on-disk cache.
-    - **Data:** `{"repo", "tag", "benthos_version", "path", "url", "licence", "text"}`, with `licence` read from the file's header (Apache-2.0, RCL or MIT).
+    - **Data:** `{"repo", "tag", "benthos_version", "path", "url", "licence", "text", "index_pin"}`, with `licence` read from the file's header (Apache-2.0, RCL or MIT). A benthos file is MIT, from its repo licence; a connect file with no licence line is `unknown`, which readers treat as RCL, so it is never quoted (decision 2026-12-18).
     - **Exit 2**, each with its own `errors` message: no network or a TLS failure, rate limited, not a release version, tag not found, component not indexed, file not found, and a file that doesn't register the component.
     - **Tests:** CI tests run offline against a fixture tree through a test-only base-URL variable. The no-network eval case sets its `EVAL_`-prefixed form to an unreachable address (AD-13).
   - **Exit codes:** `0` when `ok`, `1` when a check failed, `2` for a usage or environment error (binary missing, below 4.100.0, bad arguments).

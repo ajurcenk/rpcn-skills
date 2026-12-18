@@ -3,7 +3,7 @@ title: 'Tracer: rpcn-explain answers a component question from the binary and th
 type: 'feature'
 ticket: '1'
 created: '2026-12-17'
-status: 'built'
+status: done
 baseline_revision: 'dccea16a6c371cf3b0a18e9250a81844f30ed3f9'
 route: 'full'
 route_source: 'auto'

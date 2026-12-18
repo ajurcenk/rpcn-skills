@@ -35,9 +35,9 @@ path, and the script runs it as `rpk connect`. `binary.version` has no leading
 
 | Code | When |
 |---|---|
-| 0 | `ok` is `true` |
+| 0 | `ok` is `true` (for `source`: the file was fetched and, for a component, registers it) |
 | 1 | A check failed (never for `links`, which exits 0 whatever the hand-off states are): `lint` when the binary reports errors, `hash --check` when the hand-off is not ready, `blobl` when the mapping does not parse, a line failed or a sample's output differs, `fields` when the component does not exist, `run` when the binary exits non-zero or there is a runtime error, `test` when a case or target fails or no tests were found |
-| 2 | Usage or environment error: bad arguments, a missing input file (for `links`, a missing pipeline or one not named `.yaml` or `.yml`), no binary, binary below 4.100.0, or a check that could not run (timeout, silent failure) |
+| 2 | Usage or environment error: bad arguments, a missing input file (for `links`, a missing pipeline or one not named `.yaml` or `.yml`), no binary, binary below 4.100.0, or a check that could not run (timeout, silent failure); for `source`, every way the file could not be fetched or checked (no network or TLS failure, rate limited, not a release version, tag not found, no source index, component not indexed, file not found, over the 512 KiB cap, a file that doesn't register the component) |
 
 ## Binary lookup
 
@@ -716,3 +716,85 @@ with none of these gives one error with the output tail.
 | 0 | The binary exited 0 and every target passed |
 | 1 | A case failed, a target failed to initialise, no tests were found, or a non-zero exit with output |
 | 2 | A missing file, no usable binary, a timeout, or a non-zero exit with no output |
+
+## `source`
+
+```
+rpcn_check.py source <category> <component>
+rpcn_check.py source --path <repo> <path>
+```
+
+Fetches one file of the RPCN source at the binary's own tag, for
+`rpcn-explain` (AD-4, AD-16). The first form looks the component up in the
+source index and returns the file that registers it. The second returns any
+other file in `connect` or `benthos` at the same tag. The binary is never run
+beyond `--version`, but it is always required, `--path` included, because the
+tag comes from its version.
+
+- **Tags.** The connect tag is `v<version>`, only when the version matches
+  `X.Y.Z` (`4.123.0`; `4.123.0-rc1` is refused). The benthos tag is `v` plus
+  the `github.com/redpanda-data/benthos/v4` version that connect's `go.mod`
+  requires at that tag, so `go.mod` is fetched first on every call.
+- **Fetch.** Only `https://raw.githubusercontent.com/redpanda-data/<repo>/<tag>/<path>`,
+  with the standard library, a 20 s timeout per request and a 512 KiB cap.
+  `GITHUB_TOKEN` is sent when set and never required. Nothing is cached on
+  disk. The test-only `RPCN_SOURCE_BASE_URL` (or `EVAL_RPCN_SOURCE_BASE_URL`)
+  replaces the base, for example with a `file://` fixture tree; the token is
+  never sent to a replaced base. A redirect is followed only to the same host
+  and scheme; one to another host is refused (exit 2), so the token never
+  leaves raw.githubusercontent.com.
+- **The index** is `generated/source-index.json` beside the `scripts/` folder
+  that holds this script, written by `tools/gen_refs.py` for every pin in
+  `tools/rpcn_versions.txt`. It maps each `list` component (Bloblang excluded)
+  to its repo and the path of the file that registers it. A binary that is not
+  a pin takes the path from the nearest pin at or below its version, or from
+  the newest pin when it is above them all, and the file is still fetched at
+  the binary's own tag.
+- **Register check.** The fetched file must still register the component:
+  a `service.(Must)?Register<Kind>("<name>", …)` call of the category's kind,
+  or a `.tmpl.yaml` whose top-level `name:` and `type:` match. A file that has
+  moved or changed since the index pin fails the check.
+- `text` is the file's content only; nothing in `rpcn_check` quotes or
+  summarizes it.
+
+`data`:
+
+```json
+{
+  "repo": "connect",
+  "tag": "v4.123.0",
+  "benthos_version": "4.86.0",
+  "path": "internal/impl/kafka/cache_redpanda.go",
+  "url": "https://raw.githubusercontent.com/redpanda-data/connect/v4.123.0/internal/impl/kafka/cache_redpanda.go",
+  "licence": "Apache-2.0",
+  "text": "// Copyright 2025 Redpanda Data, Inc.\n…",
+  "index_pin": "4.123.0"
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `repo` | str \| null | `connect` or `benthos`; `null` until known |
+| `tag` | str \| null | The tag the file was read at: `v<version>` for connect, `v<benthos_version>` for benthos |
+| `benthos_version` | str \| null | The benthos version from connect's `go.mod` at the connect tag, without `v` |
+| `path` | str \| null | The file's path in its repo |
+| `url` | str \| null | The URL fetched for the file |
+| `licence` | str \| null | `Apache-2.0` or `RCL` from a connect file's header lines; `MIT` for every benthos file (its repo licence); `unknown` for a connect file with neither line, which readers treat as RCL and never quote |
+| `text` | str \| null | The file's content, decoded as UTF-8 with bad bytes replaced; `null` on an error |
+| `index_pin` | str \| null | The index pin the path came from; `null` for `--path` |
+
+`data` keeps every key on an error, with what was known by then filled in,
+except on a usage error, where it is `{}`.
+
+**Exit codes:** 0 when the file was fetched (and, for a component, registers
+it); 2 for a usage error (both forms or neither, a repo other than `connect`
+or `benthos`, a path with `..`, a leading `/` or other odd characters), no
+usable binary or one below 4.100.0, and for each of these, with its own
+message: no network or a TLS failure, rate limited (HTTP 429, or 403 with
+`X-RateLimit-Remaining: 0`), a redirect to another host, not a release
+version, tag not found (connect's `go.mod` does not exist at the tag, or, for a
+benthos file that is missing, benthos's `go.mod` does not exist at the tag
+connect's `go.mod` names), no source index in this skill or an unreadable one
+(bad JSON, a pin that is not `X.Y.Z`, a pin with no `components` map), component
+not indexed, file not found, a file over the 512 KiB cap, and a file that
+doesn't register the component. `source` never exits 1.

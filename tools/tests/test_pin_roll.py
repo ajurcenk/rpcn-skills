@@ -7,7 +7,8 @@
 Run: uv run tools/tests/test_pin_roll.py
 Offline: the release list is fixture JSON, the fetcher writes a fake binary,
 and git and `gh` go through a fake runner that records every call. gen_refs
-runs for real on a temporary repo tree with fake binaries.
+runs for real on a temporary repo tree with fake binaries, its source index
+built from fixture source folders (never a download).
 """
 
 from __future__ import annotations
@@ -30,9 +31,21 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pin-roll.yml"
 CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 sys.path.insert(0, str(TOOLS))
 import fetch_rpcn  # noqa: E402
+import gen_refs  # noqa: E402
 import pin_roll  # noqa: E402
 
 INDEX_REL = "tools/shared/generated/components.json"
+SOURCE_REL = "tools/shared/generated/source-index.json"
+# Fixture sources registering every component the fake binaries list.
+FIXTURE_CONNECT = {
+    "go.mod": "module c\n\nrequire github.com/redpanda-data/benthos/v4 v4.50.0\n",
+    "internal/impl/kafka/input_kafka.go": 'package kafka\n\nfunc init() { service.MustRegisterBatchInput("kafka", s, c) }\n',
+    "internal/impl/x/input_old.go": 'package x\n\nfunc init() { service.MustRegisterInput("old", s, c) }\n',
+    "internal/impl/x/input_new_thing.go": 'package x\n\nfunc init() { service.MustRegisterInput("new_thing", s, c) }\n',
+}
+FIXTURE_BENTHOS = {
+    "internal/impl/pure/output_drop.go": 'package pure\n\nfunc init() { service.MustRegisterOutput("drop", s, c) }\n',
+}
 CHECK_REL = "tools/shared/rpcn_check/rpcn_check.py"
 CAT = shutil.which("cat") or "/bin/cat"
 RPCN_CHECK_STUB = (
@@ -126,6 +139,17 @@ class TreeCase(unittest.TestCase):
         self.fake_binary("4.100.0", json_full("4.100.0", {"kafka": "stable", "old": "beta"}))
         self.fake_binary("4.117.0", json_full("4.117.0", {"kafka": "deprecated"}))
         self.fetched: list[str] = []
+        self.sources: dict[str, Path] = {}
+        for repo, files in (("connect", FIXTURE_CONNECT), ("benthos", FIXTURE_BENTHOS)):
+            folder = self.root / ".cache" / "src" / repo  # under .cache: never in a snapshot
+            for rel, text in files.items():
+                (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder / rel).write_text(text)
+            self.sources[repo] = folder
+
+    def regenerate(self, root: Path) -> tuple[dict, int]:
+        """pin_roll.regenerate, with the fixture sources instead of a download."""
+        return gen_refs.run(root, False, {None: self.sources})
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -163,7 +187,7 @@ class TreeCase(unittest.TestCase):
             dry_run=dry_run,
             query=query or (lambda: reply),
             fetcher=fetcher or self.good_fetcher,
-            regen=regen or pin_roll.regenerate,
+            regen=regen or self.regenerate,
             validator=validator or fake_validator,
             runner=runner,
         )
@@ -189,7 +213,7 @@ class NewerReleaseTest(TreeCase):
         self.assertEqual(copy.read_bytes(), (self.root / CHECK_REL).read_bytes())
         self.assertEqual(
             result["files"],
-            ["tools/rpcn_versions.txt", INDEX_REL, CHECK_REL, SKILL_REL,
+            ["tools/rpcn_versions.txt", INDEX_REL, CHECK_REL, SKILL_REL, SOURCE_REL,
              "skills/rpcn-test/scripts/rpcn_check.py"],
         )
         # The branch carries the rewritten stamp, and only the stamp changed.
@@ -214,6 +238,10 @@ class NewerReleaseTest(TreeCase):
         for needle in ("run_evals.py", "SOURCES.md", "SCHEMA.md", "questions.md",
                        "starts no CI run", "- [ ]", "SOURCES.md:1"):
             self.assertIn(needle, body)
+        # The text names the source index gen_refs now writes and the roll commits.
+        self.assertIn("the source index `source-index.json`", body)
+        commit = next(c for c in runner.calls if c[:2] == ["git", "commit"])
+        self.assertIn("the source index source-index.json", commit[3])
         for call in runner.calls:  # never merges, approves or touches main
             self.assertNotIn("merge", call)
             self.assertNotIn("review", call)
@@ -240,6 +268,7 @@ class DryRunTest(TreeCase):
         self.assertIn("nothing changed", result["message"])
         self.assertIn("skills/*/SKILL.md (rpcn-refs-version stamps)", result["files"])
         self.assertIn("rpcn-refs-version", result["body"])
+        self.assertIn("the source index `source-index.json`", result["body"])
         self.assertEqual(self.fetched, [])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # read-only

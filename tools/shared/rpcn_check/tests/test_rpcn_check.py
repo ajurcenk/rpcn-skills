@@ -13,6 +13,9 @@ printed by `uv run tools/fetch_rpcn.py`; otherwise they are skipped.
 from __future__ import annotations
 
 import contextlib
+import http.client
+import http.server
+import email.message
 import hashlib
 import importlib.util
 import io
@@ -20,13 +23,16 @@ import json
 import os
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
+import urllib.error
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "rpcn_check.py"
@@ -2653,6 +2659,510 @@ class NewCommandsEnvTest(ToolCheckBase):
                 code, out = self.cmd(*args)
                 self.assertEqual(code, 2, out)
                 self.assertIsNone(out["binary"])
+
+
+# --- source --------------------------------------------------------------------
+
+SRC_APACHE = (
+    "// Copyright 2025 Redpanda Data, Inc.\n//\n"
+    "// Licensed under the Apache License, Version 2.0 (the \"License\");\n"
+    "// you may not use this file except in compliance with the License.\n\n"
+)
+SRC_RCL = (
+    "// Copyright 2025 Redpanda Data, Inc.\n//\n"
+    "// Licensed as a Redpanda Enterprise file under the Redpanda Community\n"
+    "// License (the \"License\"); you may not use this file except in compliance\n\n"
+)
+
+
+def _go_mod(benthos: str) -> str:
+    return (
+        "module github.com/redpanda-data/connect/v4\n\ngo 1.24\n\nrequire (\n"
+        f"\tgithub.com/redpanda-data/benthos/v4 v{benthos}\n\tgithub.com/x/y v1.0.0\n)\n"
+    )
+
+
+def _go(header: str, kind: str, name: str) -> str:
+    return header + f"package p\n\nfunc init() {{\n\tservice.MustRegister{kind}(\n\t\t\"{name}\", spec(), ctor)\n}}\n"
+
+
+REDPANDA_CACHE = _go(SRC_APACHE, "Cache", "redpanda")
+# The fixture raw.githubusercontent.com tree: redpanda-data/<repo>/<tag>/<path>.
+RAW_TREE = {
+    "connect/v4.123.0/go.mod": _go_mod("4.86.0"),
+    "connect/v4.123.0/internal/impl/kafka/cache_redpanda.go": REDPANDA_CACHE,
+    "connect/v4.123.0/internal/impl/kafka/franz_client.go": SRC_APACHE + "package kafka\n\nfunc client() {}\n",
+    "connect/v4.123.0/internal/impl/kafka/input_kafka_franz.go": _go(SRC_RCL, "BatchInput", "kafka_franz"),
+    "connect/v4.123.0/internal/impl/nohead/input_nohead.go": _go("", "Input", "nohead"),
+    "connect/v4.123.0/internal/impl/twitter/search_input.tmpl.yaml": "name: twitter_search\ntype: input\nstatus: experimental\n",
+    "connect/v4.123.0/internal/impl/moved/cache_moved.go": _go(SRC_APACHE, "Cache", "something_else"),
+    "connect/v4.123.0/internal/impl/big/cache_big.go": _go(SRC_APACHE, "Cache", "big") + "// " + "x" * (512 * 1024) + "\n",
+    # The wrong kind: an output named `redpanda_kind` does not register the cache.
+    "connect/v4.123.0/internal/impl/kind/cache_kind.go": _go(SRC_APACHE, "Output", "redpanda_kind"),
+    "benthos/v4.86.0/go.mod": "module github.com/redpanda-data/benthos/v4\n",
+    "benthos/v4.86.0/internal/impl/pure/processor_dedupe.go": _go("", "BatchProcessor", "dedupe"),
+    # 4.140.0's go.mod names a benthos tag that does not exist.
+    "connect/v4.140.0/go.mod": _go_mod("4.99.0"),
+    # 4.110.0 is not a pin: its paths come from pin 4.100.0.
+    "connect/v4.110.0/go.mod": _go_mod("4.80.0"),
+    "connect/v4.110.0/internal/impl/kafka/cache_redpanda_old.go": REDPANDA_CACHE,
+    "connect/v4.110.0/internal/impl/old/cache_once.go": _go(SRC_APACHE, "Cache", "renamed"),
+    # 4.130.0 is above every pin: its paths come from the newest, 4.123.0.
+    "connect/v4.130.0/go.mod": _go_mod("4.90.0"),
+    "connect/v4.130.0/internal/impl/kafka/cache_redpanda.go": REDPANDA_CACHE,
+}
+
+
+def _entry(repo: str, path: str) -> dict:
+    return {"repo": repo, "path": path}
+
+
+SOURCE_INDEX = {
+    "schema": 1,
+    "generated_by": "tools/gen_refs.py",
+    "pins": {
+        "4.100.0": {
+            "connect_tag": "v4.100.0",
+            "benthos_version": "4.76.0",
+            "components": {
+                "caches": {
+                    "redpanda": _entry("connect", "internal/impl/kafka/cache_redpanda_old.go"),
+                    "once": _entry("connect", "internal/impl/old/cache_once.go"),
+                },
+            },
+        },
+        "4.123.0": {
+            "connect_tag": "v4.123.0",
+            "benthos_version": "4.86.0",
+            "components": {
+                "caches": {
+                    "redpanda": _entry("connect", "internal/impl/kafka/cache_redpanda.go"),
+                    "moved": _entry("connect", "internal/impl/moved/cache_moved.go"),
+                    "gone": _entry("connect", "internal/impl/gone/cache_gone.go"),
+                    "big": _entry("connect", "internal/impl/big/cache_big.go"),
+                    "redpanda_kind": _entry("connect", "internal/impl/kind/cache_kind.go"),
+                },
+                "inputs": {
+                    "kafka_franz": _entry("connect", "internal/impl/kafka/input_kafka_franz.go"),
+                    "nohead": _entry("connect", "internal/impl/nohead/input_nohead.go"),
+                    "twitter_search": _entry("connect", "internal/impl/twitter/search_input.tmpl.yaml"),
+                },
+                "processors": {"dedupe": _entry("benthos", "internal/impl/pure/processor_dedupe.go")},
+            },
+        },
+    },
+}
+UNREACHABLE = "http://127.0.0.1:9"  # the discard port: connection refused, never the network
+
+
+class _FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class SourceTest(CheckTestBase):
+    """`source` against a file:// fixture tree, through RPCN_SOURCE_BASE_URL (AD-4).
+
+    The script runs from a copy laid out as an installed skill:
+    <skill>/scripts/rpcn_check.py beside <skill>/generated/source-index.json.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        tmp = Path(self._tmp.name)
+        skill = tmp / "skill"
+        (skill / "scripts").mkdir(parents=True)
+        (skill / "generated").mkdir()
+        self.script = skill / "scripts" / "rpcn_check.py"
+        shutil.copyfile(SCRIPT, self.script)
+        self.index_file = skill / "generated" / "source-index.json"
+        self.index_file.write_text(json.dumps(SOURCE_INDEX, indent=2))
+        raw = tmp / "raw"
+        for rel, text in RAW_TREE.items():
+            f = raw / "redpanda-data" / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        self.base = raw.as_uri()
+        self.binary("4.123.0")
+
+    def binary(self, version: str) -> None:
+        fake_rpcn(self.path_dir, f"Version: {version}")
+
+    def source(self, *args: str, env: dict | None = None) -> tuple[int, dict]:
+        full_env = {"PATH": str(self.path_dir), "HOME": self._tmp.name, "RPCN_SOURCE_BASE_URL": self.base}
+        full_env.update(env or {})
+        proc = subprocess.run(
+            [sys.executable, str(self.script), "source", *args],
+            capture_output=True, text=True, env=full_env, timeout=60,
+        )
+        try:
+            out = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            self.fail(f"stdout is not one JSON object:\n{proc.stdout}\nstderr:\n{proc.stderr}")
+        self.assertEnvelope(out, "source")
+        self.assertEqual(out["ok"], proc.returncode == 0, out)
+        if out["data"]:
+            self.assertEqual(
+                set(out["data"]),
+                {"repo", "tag", "benthos_version", "path", "url", "licence", "text", "index_pin"},
+            )
+        return proc.returncode, out
+
+    def assertSourceError(self, out: dict, code: int, needle: str) -> None:
+        self.assertEqual(code, 2, out)
+        self.assertEqual(len(out["errors"]), 1, out)
+        self.assertIn(needle, out["errors"][0]["message"])
+        self.assertIsNone(out["data"].get("text"))
+
+    def in_process(self, opener, *args: str, env: dict | None = None) -> tuple[int, dict]:
+        """main() of the copied script in-process, with `_open_url` replaced."""
+        spec = importlib.util.spec_from_file_location("rpcn_check_source_under_test", self.script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module._open_url = opener
+        buf = io.StringIO()
+        saved = dict(os.environ)
+        try:
+            os.environ.clear()
+            os.environ.update({"PATH": str(self.path_dir), "HOME": self._tmp.name, **(env or {})})
+            with contextlib.redirect_stdout(buf):
+                code = module.main(["source", *args])
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        out = json.loads(buf.getvalue())
+        self.assertEnvelope(out, "source")
+        return code, out
+
+    # The matrix rows.
+
+    def test_connect_component(self) -> None:
+        code, out = self.source("caches", "redpanda")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["binary"]["version"], "4.123.0")
+        self.assertEqual(out["errors"], [])
+        path = "internal/impl/kafka/cache_redpanda.go"
+        self.assertEqual(out["data"], {
+            "repo": "connect", "tag": "v4.123.0", "benthos_version": "4.86.0", "path": path,
+            "url": f"{self.base}/redpanda-data/connect/v4.123.0/{path}", "licence": "Apache-2.0",
+            "text": REDPANDA_CACHE, "index_pin": "4.123.0",
+        })
+
+    def test_benthos_component(self) -> None:
+        code, out = self.source("processors", "dedupe")
+        self.assertEqual(code, 0, out)
+        data = out["data"]
+        self.assertEqual((data["repo"], data["tag"], data["benthos_version"], data["licence"]),
+                         ("benthos", "v4.86.0", "4.86.0", "MIT"))
+        self.assertEqual(data["url"], f"{self.base}/redpanda-data/benthos/v4.86.0/internal/impl/pure/processor_dedupe.go")
+
+    def test_path(self) -> None:
+        code, out = self.source("--path", "connect", "internal/impl/kafka/franz_client.go")
+        self.assertEqual(code, 0, out)
+        data = out["data"]
+        self.assertEqual((data["repo"], data["tag"], data["path"], data["index_pin"], data["licence"]),
+                         ("connect", "v4.123.0", "internal/impl/kafka/franz_client.go", None, "Apache-2.0"))
+        self.assertEqual(data["text"], RAW_TREE["connect/v4.123.0/internal/impl/kafka/franz_client.go"])
+        code, out = self.source("--path", "benthos", "internal/impl/pure/processor_dedupe.go")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((out["data"]["tag"], out["data"]["licence"]), ("v4.86.0", "MIT"))
+
+    def test_path_file_not_found(self) -> None:
+        code, out = self.source("--path", "connect", "internal/impl/kafka/nope.go")
+        self.assertSourceError(out, code, "file not found")
+        self.assertEqual(out["data"]["url"], f"{self.base}/redpanda-data/connect/v4.123.0/internal/impl/kafka/nope.go")
+
+    def test_component_file_not_found(self) -> None:
+        code, out = self.source("caches", "gone")
+        self.assertSourceError(out, code, "file not found")
+
+    def test_not_a_release_version(self) -> None:
+        self.binary("4.123.0-rc1")
+        for args in (("caches", "redpanda"), ("--path", "connect", "go.mod")):
+            with self.subTest(args=args):
+                # Refused before any fetch: the base is unreachable and never tried.
+                code, out = self.source(*args, env={"RPCN_SOURCE_BASE_URL": UNREACHABLE})
+                self.assertSourceError(out, code, "not a release version")
+                self.assertEqual(out["binary"]["version"], "4.123.0-rc1")
+
+    def test_not_indexed(self) -> None:
+        for args in (("caches", "nope"), ("nocategory", "redpanda")):
+            with self.subTest(args=args):
+                code, out = self.source(*args, env={"RPCN_SOURCE_BASE_URL": UNREACHABLE})
+                self.assertSourceError(out, code, "component not indexed")
+                self.assertEqual(out["data"]["index_pin"], "4.123.0")
+
+    def test_over_the_cap(self) -> None:
+        code, out = self.source("caches", "big")
+        self.assertSourceError(out, code, "512 KiB cap")
+
+    def test_moved_file(self) -> None:
+        code, out = self.source("caches", "moved")
+        self.assertSourceError(out, code, "doesn't register")
+        # A file that registers the name under another kind does not count either.
+        code, out = self.source("caches", "redpanda_kind")
+        self.assertSourceError(out, code, "doesn't register")
+
+    def test_not_a_pin(self) -> None:
+        self.binary("4.110.0")
+        code, out = self.source("caches", "redpanda")
+        self.assertEqual(code, 0, out)
+        data = out["data"]
+        self.assertEqual((data["index_pin"], data["tag"], data["path"], data["benthos_version"]),
+                         ("4.100.0", "v4.110.0", "internal/impl/kafka/cache_redpanda_old.go", "4.80.0"))
+        code, out = self.source("caches", "once")
+        self.assertSourceError(out, code, "doesn't register")
+        self.assertEqual(out["data"]["index_pin"], "4.100.0")
+
+    def test_above_every_pin(self) -> None:
+        self.binary("4.130.0")
+        code, out = self.source("caches", "redpanda")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((out["data"]["index_pin"], out["data"]["tag"]), ("4.123.0", "v4.130.0"))
+
+    def test_licences(self) -> None:
+        for (category, name), licence in {
+            ("inputs", "kafka_franz"): "RCL",
+            ("inputs", "nohead"): "unknown",  # a connect file with no licence line
+            ("processors", "dedupe"): "MIT",  # benthos: the repo licence
+            ("caches", "redpanda"): "Apache-2.0",
+        }.items():
+            with self.subTest(component=name):
+                code, out = self.source(category, name)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out["data"]["licence"], licence)
+
+    def test_template(self) -> None:
+        code, out = self.source("inputs", "twitter_search")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["data"]["path"], "internal/impl/twitter/search_input.tmpl.yaml")
+        self.assertEqual(out["data"]["text"], RAW_TREE["connect/v4.123.0/internal/impl/twitter/search_input.tmpl.yaml"])
+
+    def test_tag_not_found(self) -> None:
+        self.binary("4.124.0")
+        code, out = self.source("caches", "redpanda")
+        self.assertSourceError(out, code, "tag not found")
+        self.assertEqual(out["data"]["tag"], "v4.124.0")
+
+    def test_no_network(self) -> None:
+        code, out = self.source("caches", "redpanda", env={"RPCN_SOURCE_BASE_URL": UNREACHABLE})
+        self.assertSourceError(out, code, "no network or a TLS failure")
+        # The eval form of the variable (AD-13) works the same way.
+        env = {"RPCN_SOURCE_BASE_URL": "", "EVAL_RPCN_SOURCE_BASE_URL": UNREACHABLE}
+        code, out = self.source("caches", "redpanda", env=env)
+        self.assertSourceError(out, code, "no network or a TLS failure")
+
+    def test_tls_failure(self) -> None:
+        def opener(request, timeout):
+            raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+
+        code, out = self.in_process(opener, "caches", "redpanda")
+        self.assertSourceError(out, code, "no network or a TLS failure")
+
+    def test_rate_limited(self) -> None:
+        def limited(status: int, remaining: str | None):
+            def opener(request, timeout):
+                headers = email.message.Message()
+                if remaining is not None:
+                    headers["X-RateLimit-Remaining"] = remaining
+                raise urllib.error.HTTPError(request.full_url, status, "Too Many Requests", headers, None)
+            return opener
+
+        for status, remaining in ((429, None), (403, "0")):
+            with self.subTest(status=status):
+                code, out = self.in_process(limited(status, remaining), "caches", "redpanda")
+                self.assertSourceError(out, code, "rate limited")
+        code, out = self.in_process(limited(403, "12"), "caches", "redpanda")
+        self.assertSourceError(out, code, "HTTP 403")
+        self.assertNotIn("rate limited", out["errors"][0]["message"])
+
+    def test_github_token_only_to_raw_githubusercontent(self) -> None:
+        seen: list = []
+
+        def opener(request, timeout):
+            seen.append((request.full_url, request.get_header("Authorization"), timeout))
+            if request.full_url.endswith("/go.mod"):
+                return _FakeResponse(_go_mod("4.86.0").encode())
+            return _FakeResponse(REDPANDA_CACHE.encode())
+
+        code, out = self.in_process(opener, "caches", "redpanda", env={"GITHUB_TOKEN": "t0ken"})
+        self.assertEqual(code, 0, out)
+        self.assertEqual([u for u, _, _ in seen], [
+            "https://raw.githubusercontent.com/redpanda-data/connect/v4.123.0/go.mod",
+            "https://raw.githubusercontent.com/redpanda-data/connect/v4.123.0/internal/impl/kafka/cache_redpanda.go",
+        ])
+        self.assertEqual({a for _, a, _ in seen}, {"Bearer t0ken"})
+        self.assertTrue(all(t == 20 for _, _, t in seen))  # a per-request timeout
+        seen.clear()
+        code, out = self.in_process(opener, "caches", "redpanda")  # never required
+        self.assertEqual(code, 0, out)
+        self.assertEqual({a for _, a, _ in seen}, {None})
+        seen.clear()
+        env = {"GITHUB_TOKEN": "t0ken", "RPCN_SOURCE_BASE_URL": "http://example.invalid"}
+        code, out = self.in_process(opener, "caches", "redpanda", env=env)  # a test base never gets it
+        self.assertEqual(code, 0, out)
+        self.assertEqual({a for _, a, _ in seen}, {None})
+
+    def test_benthos_tag_not_found(self) -> None:
+        self.binary("4.140.0")
+        code, out = self.source("processors", "dedupe")
+        self.assertSourceError(out, code, "tag not found")
+        self.assertIn("redpanda-data/benthos has no v4.99.0", out["errors"][0]["message"])
+        # The tag exists but the file does not: still "file not found".
+        self.binary("4.123.0")
+        code, out = self.source("--path", "benthos", "internal/impl/pure/nope.go")
+        self.assertSourceError(out, code, "file not found")
+
+    def test_bad_base_url(self) -> None:
+        code, out = self.source("caches", "redpanda", env={"RPCN_SOURCE_BASE_URL": "no-scheme"})
+        self.assertSourceError(out, code, "no network or a TLS failure")
+
+    def test_broken_reply(self) -> None:
+        def opener(request, timeout):
+            raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+        code, out = self.in_process(opener, "caches", "redpanda")
+        self.assertSourceError(out, code, "no network or a TLS failure")
+
+    def test_redirects_stay_on_the_host(self) -> None:
+        tree = RAW_TREE
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                rel = self.path.removeprefix("/redpanda-data/")
+                if rel.endswith("cache_redpanda.go"):
+                    self.send_response(302)
+                    self.send_header("Location", "http://example.invalid/stolen")
+                    self.end_headers()
+                elif rel.endswith("franz_client.go"):
+                    self.send_response(302)
+                    self.send_header("Location", "/redpanda-data/served/franz.go")
+                    self.end_headers()
+                elif rel == "served/franz.go" or rel in tree:
+                    body = tree[rel if rel in tree else "connect/v4.123.0/internal/impl/kafka/franz_client.go"]
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body.encode())))
+                    self.end_headers()
+                    self.wfile.write(body.encode())
+                else:
+                    self.send_error(404)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)  # loopback only
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            env = {"RPCN_SOURCE_BASE_URL": f"http://127.0.0.1:{server.server_port}", "GITHUB_TOKEN": "t0ken"}
+            code, out = self.source("caches", "redpanda", env=env)
+            self.assertSourceError(out, code, "redirected to another host")
+            self.assertIn("example.invalid", out["errors"][0]["message"])
+            code, out = self.source("--path", "connect", "internal/impl/kafka/franz_client.go", env=env)
+            self.assertEqual(code, 0, out)  # a same-host redirect is followed
+            self.assertEqual(out["data"]["text"], RAW_TREE["connect/v4.123.0/internal/impl/kafka/franz_client.go"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_unusable_index_shapes(self) -> None:
+        good = SOURCE_INDEX["pins"]["4.123.0"]
+        for pins in ({"latest": good}, {"4.123.0": []}, {"4.123.0": {"components": []}},
+                     {"4.123.0": {"components": {"caches": []}}}, {"4.123.0": {}}):
+            with self.subTest(pins=pins):
+                self.index_file.write_text(json.dumps({"schema": 1, "pins": pins}))
+                code, out = self.source("caches", "redpanda")
+                self.assertSourceError(out, code, "unreadable source index")
+
+    def test_no_index_in_this_skill(self) -> None:
+        self.index_file.unlink()
+        code, out = self.source("caches", "redpanda")
+        self.assertSourceError(out, code, "no source index in this skill")
+        # --path needs no index.
+        code, out = self.source("--path", "connect", "internal/impl/kafka/franz_client.go")
+        self.assertEqual(code, 0, out)
+        self.index_file.write_text("{")
+        code, out = self.source("caches", "redpanda")
+        self.assertSourceError(out, code, "unreadable")
+
+    def test_usage_errors(self) -> None:
+        for args in ((), ("caches",), ("caches", "redpanda", "--path", "connect", "go.mod"),
+                     ("--path", "other", "go.mod"), ("--path", "connect", "../etc/passwd"),
+                     ("--path", "connect", "/go.mod"), ("--path", "connect", "a//b.go"),
+                     ("--path", "connect")):
+            with self.subTest(args=args):
+                code, out = self.source(*args)
+                self.assertEqual(code, 2, out)
+                self.assertIsNone(out["binary"])
+                self.assertEqual(out["data"], {})
+
+    def test_binary_required(self) -> None:
+        (self.path_dir / "redpanda-connect").unlink()
+        for args in (("caches", "redpanda"), ("--path", "connect", "go.mod")):
+            with self.subTest(args=args):
+                code, out = self.source(*args)
+                self.assertEqual(code, 2, out)
+                self.assertIsNone(out["binary"])
+        self.binary("4.99.0")
+        code, out = self.source("caches", "redpanda")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["binary"]["version"], "4.99.0")
+
+
+class SourceRulesTest(unittest.TestCase):
+    """The registration and licence rules that tools/gen_refs.py shares."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.m = _load_module()
+
+    def test_go_registrations(self) -> None:
+        text = (
+            'service.MustRegisterBatchInput("a", s, c)\n'
+            "err := service.RegisterOutput(\n\t`b`, s, c)\n"
+            'service.MustRegisterBatchScannerCreator("c", s, c)\n'
+            'service.MustRegisterOtelTracerProvider("d", s, c)\n'
+            'service.MustRegisterMetricsExporter("e", s, c)\n'
+            'service.MustRegisterRateLimit("f", s, c)\n'
+            'service.MustRegisterBatchBuffer("g", s, c)\n'
+            'service.MustRegisterCache(name, s, c)\n'  # not a literal: not counted
+            'env.RegisterFunction("now", s, c)\n'  # Bloblang: never indexed
+        )
+        self.assertEqual(self.m.go_registrations(text), {
+            ("inputs", "a"), ("outputs", "b"), ("scanners", "c"), ("tracers", "d"),
+            ("metrics", "e"), ("rate-limits", "f"), ("buffers", "g"),
+        })
+
+    def test_template_registration(self) -> None:
+        self.assertEqual(self.m.template_registration("name: x\ntype: rate_limit\n"), ("rate-limits", "x"))
+        self.assertEqual(self.m.template_registration('type: "output"\nname: "y"\n'), ("outputs", "y"))
+        self.assertIsNone(self.m.template_registration("name: x\ntype: bogus\n"))
+        self.assertIsNone(self.m.template_registration("  name: x\n  type: input\n"))  # not top level
+
+    def test_benthos_version_from_go_mod(self) -> None:
+        f = self.m.benthos_version_from_go_mod
+        self.assertEqual(f(_go_mod("4.86.0")), "4.86.0")
+        self.assertEqual(f("require github.com/redpanda-data/benthos/v4 v4.1.2 // indirect\n"), "4.1.2")
+        self.assertIsNone(f("require github.com/redpanda-data/benthos/v4 v4.1.2-rc1\n"))
+        self.assertIsNone(f("module x\n"))
+
+    def test_index_pin_for(self) -> None:
+        pins = ["4.123.0", "4.100.0"]
+        self.assertEqual(self.m.index_pin_for("4.100.0", pins), "4.100.0")
+        self.assertEqual(self.m.index_pin_for("4.122.9", pins), "4.100.0")
+        self.assertEqual(self.m.index_pin_for("4.123.0", pins), "4.123.0")
+        self.assertEqual(self.m.index_pin_for("4.200.0", pins), "4.123.0")
+
+    def test_valid_source_path(self) -> None:
+        ok = ("go.mod", "internal/impl/kafka/cache_redpanda.go", "a/b.tmpl.yaml")
+        bad = ("", "/a.go", "a/../b.go", "./a.go", "a//b.go", "a/b.go?x", "a\\b.go", "a/ b.go")
+        for path in ok:
+            self.assertTrue(self.m.valid_source_path(path), path)
+        for path in bad:
+            self.assertFalse(self.m.valid_source_path(path), path)
 
 
 def _real_binaries() -> list[str]:

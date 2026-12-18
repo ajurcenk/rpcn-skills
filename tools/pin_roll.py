@@ -265,13 +265,14 @@ def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str
     if dry_run:
         did = (f"Dry run: nothing has happened yet. The job would replace `{old}` with `{new}` in "
                f"`{VERSIONS_REL}` (the floor `{floor}` stays), fetch and check the binary, and run "
-               "`tools/gen_refs.py` (the index, `REFS_VERSION`, the SKILL.md `rpcn-refs-version` stamps "
-               "and the skills sync). The job never merges.")
+               "`tools/gen_refs.py` (the index, the source index `source-index.json`, `REFS_VERSION`, the "
+               "SKILL.md `rpcn-refs-version` stamps and the skills sync). The job never merges.")
         changed = "Files the job would change:"
     else:
         did = (f"It replaced `{old}` with `{new}` in `{VERSIONS_REL}` (the floor `{floor}` stays), "
-               "fetched and checked the binary, and ran `tools/gen_refs.py` (the index, `REFS_VERSION`, "
-               "the SKILL.md `rpcn-refs-version` stamps and the skills sync). The job never merges.")
+               "fetched and checked the binary, and ran `tools/gen_refs.py` (the index, the source index "
+               "`source-index.json`, `REFS_VERSION`, the SKILL.md `rpcn-refs-version` stamps and the "
+               "skills sync). The job never merges.")
         changed = "Changed by the job:"
     lines = [
         f"The weekly pin-roll job found Redpanda Connect **v{new}**, newer than the newest pin **{old}**.",
@@ -569,7 +570,7 @@ def run(
         _git_ok(runner, ["git", "add", "--", *files], "git add")
         _git_ok(runner, ["git", "commit", "-m", f"chore: roll the newest pin to {new} (pin-roll job)\n\n"
                          f"{old} -> {new} in {VERSIONS_REL}; gen_refs regenerated the index, "
-                         "REFS_VERSION, the SKILL.md rpcn-refs-version stamps and the skills' copies."], "git commit")
+                         "the source index source-index.json, REFS_VERSION, the SKILL.md rpcn-refs-version stamps and the skills' copies."], "git commit")
         _git_ok(runner, ["git", "push", "origin", f"HEAD:refs/heads/{branch}"], "git push")
     except RollError as exc:  # the branch was never pushed: drop it and go back to base
         return fail(f"{exc}; no pull request opened." + restore(files, True))
