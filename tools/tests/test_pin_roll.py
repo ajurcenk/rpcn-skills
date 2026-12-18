@@ -269,6 +269,8 @@ class DryRunTest(TreeCase):
         self.assertIn("skills/*/SKILL.md (rpcn-refs-version stamps)", result["files"])
         self.assertIn("rpcn-refs-version", result["body"])
         self.assertIn("the source index `source-index.json`", result["body"])
+        self.assertIn("tools/shared/generated/source-index.json", result["files"])  # story 9.3
+        self.assertIn("Spot-check `tools/shared/generated/source-index.json` on `v4.118.0`", result["body"])
         self.assertEqual(self.fetched, [])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(runner.verbs(), ["git ls-remote", "gh pr list"])  # read-only
@@ -473,7 +475,25 @@ class FailureTest(TreeCase):
         result, code, runner = self.roll(fetcher=lambda v: Path("/nonexistent"))  # no binary in the cache
         self.assertNoBranch(result, code, runner)
         self.assertIn("gen_refs exited 2", result["message"])
+        self.assertIsNone(result["source_gaps"])  # story 9.3: only a gap has its own state
         self.assertIn(["git", "checkout", "--", "."], runner.calls)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_source_gap_fails_with_its_own_state(self) -> None:
+        # Story 9.3: the new pin lists a component no source file registers.
+        def gap_fetcher(version: str) -> Path:
+            self.fetched.append(version)
+            self.fake_binary(version, json_full(version, {"kafka": "deprecated", "ghost": "beta"}))
+            return self.root / ".cache" / "rpcn" / version / fetch_rpcn.BINARY_NAME
+        before = self.snapshot()
+        result, code, runner = self.roll(fetcher=gap_fetcher)
+        self.assertEqual((code, result["state"], result["ok"]), (1, "source-gap", False), result)
+        self.assertEqual(result["source_gaps"], [{"pin": "4.118.0", "missing": ["inputs/ghost"]}])
+        self.assertIn("inputs/ghost", result["message"])
+        self.assertIn("file_registrations", result["message"])
+        self.assertEqual(self.versions.read_text(), "4.100.0\n4.117.0\n")
+        self.assertFalse(any(c[:3] in (["git", "checkout", "-b"], ["gh", "pr", "create"]) or c[:2] == ["git", "push"]
+                             for c in runner.calls))
         self.assertEqual(self.snapshot(), before)
 
     def test_dirty_tree(self) -> None:

@@ -439,6 +439,58 @@ class SourceIndexTest(TreeCase):
                          {"repo": "connect", "path": "internal/impl/tmpl/old_thing.tmpl.yaml"})
         self.assertNotIn("new_thing", floor["components"]["inputs"])  # only what that pin lists
 
+    def test_a_rebuild_never_keeps_an_old_entry(self) -> None:
+        # Story 9.3: each run rebuilds every pin from its own source, so a path
+        # that is gone at a tag can't survive in the index.
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        index = self.source_index()
+        index["pins"]["4.117.0"]["components"]["inputs"]["kafka"] = {"repo": "connect", "path": "gone/old_path.go"}
+        self.source.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("gone/old_path.go", self.source.read_text())
+        self.assertEqual(self.source_index()["pins"]["4.117.0"]["components"], NEWEST_SOURCE)
+
+    def test_a_roll_drops_the_old_pins_entries(self) -> None:
+        # Story 9.3: an index carried across a roll keeps nothing of the old pin.
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        index = self.source_index()
+        index["pins"]["4.100.0"]["components"]["inputs"]["kafka"] = {"repo": "connect", "path": "gone/floor_path.go"}
+        self.source.write_text(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        (self.root / "tools" / "rpcn_versions.txt").write_text("# pins\n4.100.0\n4.118.0\n")
+        self.fake_binary("4.118.0", dict(NEWEST, version="4.118.0"))
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 0, out)
+        rolled = self.source_index()
+        self.assertEqual(sorted(rolled["pins"]), ["4.100.0", "4.118.0"])
+        self.assertNotIn("gone/floor_path.go", self.source.read_text())
+        self.assertEqual(rolled["pins"]["4.118.0"]["components"], NEWEST_SOURCE)
+
+    def test_gaps_on_every_pin_are_named_at_once(self) -> None:
+        # Story 9.3: the decision names every missing component, so a gap on
+        # one pin does not hide a gap on another.
+        for version, payload in (("4.100.0", FLOOR), ("4.117.0", NEWEST)):
+            ghosted = json.loads(json.dumps(payload))
+            ghosted["inputs"].append({"name": "ghost", "status": "beta"})
+            self.fake_binary(version, ghosted)
+        before = snapshot(self.root)
+        code, out = run_gen(self.root)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(out["source_gaps"], [{"pin": "4.100.0", "missing": ["inputs/ghost"]},
+                                              {"pin": "4.117.0", "missing": ["inputs/ghost"]}])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_a_gap_is_reported_with_its_components(self) -> None:
+        # Story 9.3: pin_roll reads `source_gaps` to fail the roll with its own state.
+        import gen_refs  # noqa: E402
+        go_mod = b"module c\n\nrequire github.com/redpanda-data/benthos/v4 v4.50.0\n"
+        with self.assertRaises(gen_refs.SourceGapError) as ctx:
+            gen_refs.build_pin_entry("4.117.0", {"inputs": {"ghost": "beta"}}, {"go.mod": go_mod}, {})
+        self.assertEqual(ctx.exception.gaps, [{"pin": "4.117.0", "missing": ["inputs/ghost"]}])
+        self.assertIsInstance(ctx.exception, gen_refs.GenError)  # still exit 2 for gen_refs itself
+
     def test_deterministic_bytes(self) -> None:
         run_gen(self.root)
         raw = self.source.read_bytes()

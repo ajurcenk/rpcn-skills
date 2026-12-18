@@ -19,8 +19,10 @@ Run weekly by .github/workflows/pin-roll.yml, or by hand. Steps:
   4. Refuse unless the tracked tree is clean, HEAD is the base branch (main),
      and it equals origin/<base> after a `git fetch`. Then fetch and check the new binary (tools/fetch_rpcn.py), replace the newest
      pin in tools/rpcn_versions.txt (the floor, the first line, never
-     changes), and run tools/gen_refs.py (index, REFS_VERSION, the SKILL.md
-     rpcn-refs-version stamps, skills sync); every file it writes is committed.
+     changes), and run tools/gen_refs.py (index, source index, REFS_VERSION,
+     the SKILL.md rpcn-refs-version stamps, skills sync); every file it writes
+     is committed. A listed component with no registering file fails the roll
+     with state `source-gap`.
      A failure from here until the push puts the tree back as it was found
      (tracked files restored, the local branch deleted, and every untracked
      file that was not there before gen_refs ran removed).
@@ -31,8 +33,9 @@ Run weekly by .github/workflows/pin-roll.yml, or by hand. Steps:
   6. Commit on a new `pin-roll/v<version>` branch, push it, and open a pull
      request whose body is the checklist of what the job cannot do (evals,
      SOURCES.md proofs, re-proving each fact in tools/shared/facts/ and
-     moving its "Applies to" upper end, tested-pin wording, the local test
-     project's checks) and the validator's result. It never merges, and
+     moving its "Applies to" upper end, a source-index spot check,
+     tested-pin wording, the local test project's checks) and the
+     validator's result. It never merges, and
      never edits a fact.
   7. Close each open pull request whose head is exactly `pin-roll/v<X.Y.Z>`
      with X.Y.Z older than the new version, with a comment naming the new
@@ -47,19 +50,23 @@ seams (`run`'s keyword arguments) so tests replace them with fakes.
 
 Exit 0: up to date, already proposed, planned (dry run) or proposed (even
 when the validator found errors or an older roll could not be closed).
-Exit 1: a stale branch (state `stale-branch`), or anything failed: the query,
+Exit 1: a stale branch (state `stale-branch`), a source-index gap (state
+`source-gap`: a component a pin lists has no registering file in the connect
+or benthos source, so gen_refs writes no index), or anything failed: the
+query,
 the fetch or check, gen_refs, git, or `gh pr create` (then the branch stays
 pushed, and the message names the repository setting that lets Actions open
 pull requests).
 
 Prints one JSON object:
   {"ok": bool,
-   "state": "up-to-date"|"already-proposed"|"stale-branch"|"planned"|"proposed"|"failed",
+   "state": "up-to-date"|"already-proposed"|"stale-branch"|"source-gap"|"planned"|"proposed"|"failed",
    "message": str, "pins": [str], "release": str|null, "branch": str|null,
    "new_pins": [str]|null, "files": [str], "pr_url": str|null,
    "title": str|null, "body": str|null,
    "validator": {"ran": bool, "errors": [str], "reason": str}|null,
-   "superseded": [int], "errors": [str]}
+   "superseded": [int], "errors": [str],
+   "source_gaps": [{"pin": str, "missing": [str]}]|null}
 
 Run: uv run tools/pin_roll.py [--dry-run] [--base main] [--root DIR]
 """
@@ -293,6 +300,9 @@ def pr_body(old: str, new: str, floor: str, files: list[str], mentions: list[str
         "A fact that changed is reported, not papered over.",
         f"- [ ] Re-prove each fact in `{FACTS_REL}/` on `v{new}` and move its 'Applies to' upper end to `{new}`; "
         "CI fails until every fact reaches the pin.",
+        f"- [ ] Spot-check `{gen_refs.SOURCE_INDEX_REL}` on `v{new}` (the job already failed any roll with a "
+        "component that has no registering file): fetch a component whose file moved with "
+        f"`RPCN_BINARY=<{new}> uv run tools/shared/rpcn_check/rpcn_check.py source <category> <name>`.",
         f"- [ ] Update the tested-pin wording (`{old}` -> `{new}`) in `tools/shared/rpcn_check/SCHEMA.md` "
         "and `skills/rpcn-author/references/questions.md`, then `uv run tools/sync_shared.py`. "
         "Leave example values (header examples, test fixtures) alone.",
@@ -416,7 +426,7 @@ def run(
     result: dict = {
         "ok": False, "state": "failed", "message": "", "pins": [], "release": None,
         "branch": None, "new_pins": None, "files": [], "pr_url": None,
-        "title": None, "body": None, "validator": None, "superseded": [], "errors": [],
+        "title": None, "body": None, "validator": None, "superseded": [], "errors": [], "source_gaps": None,
     }
 
     def fail(msg: str) -> tuple[dict, int]:
@@ -470,7 +480,7 @@ def run(
     title = pr_title(new)
     result["title"] = title
     if dry_run:
-        planned = [VERSIONS_REL, gen_refs.INDEX_REL, gen_refs.RPCN_CHECK_REL,
+        planned = [VERSIONS_REL, gen_refs.INDEX_REL, gen_refs.SOURCE_INDEX_REL, gen_refs.RPCN_CHECK_REL,
                    "skills/*/SKILL.md (rpcn-refs-version stamps)", "skills/* (sync_shared copies)"]
         result["files"] = planned
         result["body"] = pr_body(old, new, floor, planned, pin_mentions(root, old), dry_run=True)
@@ -548,6 +558,16 @@ def run(
         return fail(f"gen_refs failed: {exc}; no branch pushed." + restore(written, False))
     written = [f["path"] for f in gen.get("files", []) if f.get("state") == "written"]
     if code != 0:
+        gaps = gen.get("source_gaps")
+        if gaps:
+            result["source_gaps"] = gaps
+            named = "; ".join(f"{g['pin']}: {', '.join(g['missing'])}" for g in gaps)
+            out = fail(f"source index gap: no registering file in the connect or benthos source for "
+                       f"{named}. Check the registration rules (file_registrations in "
+                       "tools/shared/rpcn_check/rpcn_check.py, and the build-tag skip in tools/gen_refs.py) "
+                       "against that tag; no branch pushed." + restore(written, False))
+            result["state"] = "source-gap"
+            return out
         errs = "; ".join(gen.get("errors", [])) or f"exit {code}"
         return fail(f"gen_refs exited {code}: {errs}; no branch pushed." + restore(written, False))
 

@@ -76,7 +76,8 @@ written and the skills unsynced, and re-running syncs them.
 
 Prints one JSON object:
   {"ok": bool, "mode": "generate"|"check", "pin": str|null, "floor": str|null,
-   "files": [{"path", "state"}], "errors": [str]}
+   "files": [{"path", "state"}], "errors": [str],
+   "source_gaps": [{"pin": str, "missing": [str]}]}  (only on a source gap)
   where state is "written", "unchanged" (generate), "ok" or "differs" (check).
 
 Run: uv run tools/gen_refs.py [--check] [--root <dir>]
@@ -124,6 +125,17 @@ SKILL_STAMP_KEY = "rpcn-refs-version"
 
 class GenError(Exception):
     """The environment cannot produce the index (exit 2)."""
+
+
+class SourceGapError(GenError):
+    """Listed components no registering file was found for: `gaps` is
+    [{"pin", "missing": ["<category>/<name>", ...]}], one per pin with a gap."""
+
+    def __init__(self, gaps: list[dict]) -> None:
+        super().__init__("; ".join(
+            f"pin {g['pin']}: no registering file for {len(g['missing'])} listed component(s): "
+            f"{', '.join(g['missing'])}" for g in gaps))
+        self.gaps = gaps
 
 
 def refs_line(pin: str) -> str:
@@ -339,8 +351,7 @@ def build_pin_entry(pin: str, listed: dict[str, dict[str, str]], connect: dict[s
             else:
                 missing.append(f"{category}/{name}")
     if missing:
-        raise GenError(f"pin {pin}: no registering file for {len(missing)} listed component(s): "
-                       f"{', '.join(missing)}")
+        raise SourceGapError([{"pin": pin, "missing": missing}])
     return {"connect_tag": f"v{pin}", "benthos_version": benthos_version, "components": components}
 
 
@@ -387,6 +398,7 @@ def _download(url: str, dest: Path) -> None:
 def build_source_pins(versions: list[str], listed: dict[str, dict], source_dirs: dict) -> dict[str, dict]:
     """Every pin's index entry, from --source-dir paths or the codeload tarballs."""
     pins: dict[str, dict] = {}
+    gaps: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="gen-refs-src-") as tmp:
         cache: dict[tuple[str, str], dict[str, bytes]] = {}
 
@@ -409,7 +421,12 @@ def build_source_pins(versions: list[str], listed: dict[str, dict], source_dirs:
                 if benthos_version is None:
                     raise GenError(f"pin {pin}: connect's go.mod requires no github.com/redpanda-data/benthos/v4 version")
                 benthos = tarball("benthos", f"v{benthos_version}")
-            pins[pin] = build_pin_entry(pin, listed[pin], connect, benthos)
+            try:
+                pins[pin] = build_pin_entry(pin, listed[pin], connect, benthos)
+            except SourceGapError as exc:
+                gaps.extend(exc.gaps)  # go on, so every pin's gap is named at once
+    if gaps:
+        raise SourceGapError(gaps)
     return pins
 
 
@@ -524,6 +541,8 @@ def run(root: Path, check: bool, source_dirs: dict | None = None) -> tuple[dict,
                 raise GenError("; ".join(f"sync_shared: {e}" for e in planned["errors"]))
     except (OSError, fetch_rpcn.FetchError, GenError) as exc:
         result["errors"].append(str(exc))
+        if isinstance(exc, SourceGapError):
+            result["source_gaps"] = exc.gaps
         return result, 2
 
     drift = False
