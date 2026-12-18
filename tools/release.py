@@ -22,7 +22,9 @@ are the evaluated bytes (decision 2026-12-04):
       Re-checks the preconditions. The tree's changes must be exactly what
       `prepare <version>` writes (each file compared with prepare's output
       from HEAD) plus one passing record under evals/results/ for the current
-      skills hash; any other changed file is refused and named. Then commits
+      skills hash; any other changed file is refused and named. That record
+      must be a full one (`mode` "full" or absent): when only a `mode: retry`
+      record (run_evals.py --retry) passes, it is refused. Then commits
       them as one stamp commit and tags it `v<version>` (annotated). When
       tagging fails the commit stays, and the message says how to tag by hand.
 
@@ -397,6 +399,17 @@ def prepare(root: Path, version: str, runner: Runner, result: dict,
     return 0
 
 
+def find_passing_full(root: Path, full_hash: str) -> Path | None:
+    """The newest passing full record (`mode` "full" or absent, not "retry")
+    for exactly this hash, or None; RecordError when a candidate is malformed."""
+    found = None
+    for path in eval_record.candidate_records(root, full_hash):
+        data = eval_record.load_record(path)
+        if data["skills_hash"] == full_hash and data["passed"] is True and data.get("mode", "full") == "full":
+            found = path
+    return found
+
+
 def tag(root: Path, version: str, runner: Runner, result: dict,
         validate: Callable[[Path], tuple[dict, int]]) -> int:
     name = f"v{version}"
@@ -420,15 +433,24 @@ def tag(root: Path, version: str, runner: Runner, result: dict,
     full = eval_record.skills_hash(root)
     try:
         passing = eval_record.find_passing(root, full)
+        passing_full = find_passing_full(root, full)
     except eval_record.RecordError as exc:
-        passing = None
+        passing = passing_full = None
         problems.append(str(exc))
-    record = passing.relative_to(root).as_posix() if passing else None
-    if record is None or record not in changed:
+    found = passing.relative_to(root).as_posix() if passing else None
+    record = passing_full.relative_to(root).as_posix() if passing_full else None
+    if passing is not None and passing_full is None:
+        # Only a retry passes: it carries runs over from an earlier run; a release proves every run anew.
+        problems.append(f"the passing record {found} for skills hash {full[:12]} is a retry (mode: retry); "
+                        "a release needs a full record: run `uv run tools/run_evals.py` without --retry")
+        record = None
+    elif record is None or record not in changed:
         problems.append(f"no new passing record under {RESULTS_REL} for skills hash {full[:12]} ({full}); "
                         "run `uv run tools/run_evals.py`")
         record = None
-    extra = sorted(changed - set(expected) - ({record} if record else set()))
+    # the record in use, or the refused retry record (already named above)
+    named = record or (found if passing_full is None else None)
+    extra = sorted(changed - set(expected) - ({named} if named else set()))
     if extra:
         problems.append(f"changes other than the stamps and one record: {', '.join(extra)}")
     if problems:

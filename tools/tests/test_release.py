@@ -115,11 +115,15 @@ class Repo(unittest.TestCase):
     def status(self) -> str:
         return git(self.root, "status", "--porcelain", "--untracked-files=all").stdout
 
-    def write_record(self, full_hash: str | None = None, passed: bool = True) -> str:
+    def write_record(self, full_hash: str | None = None, passed: bool = True, mode: str | None = None,
+                     date: str = "2026-12-04") -> str:
         full = full_hash or eval_record.skills_hash(self.root)
-        path = eval_record.record_path(self.root, "2026-12-04", full)
+        path = eval_record.record_path(self.root, date, full)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"schema": 1, "skills_hash": full, "passed": passed}) + "\n")
+        data = {"schema": 1, "skills_hash": full, "passed": passed}
+        if mode is not None:
+            data["mode"] = mode
+        path.write_text(json.dumps(data) + "\n")
         return path.relative_to(self.root).as_posix()
 
     def commit_and_push(self, msg: str) -> None:
@@ -337,6 +341,43 @@ class Tag(Repo):
         self.write_record(passed=False)
         result, code = self.run_step("tag", "0.2.0")
         self.assertRefused(result, code, "no new passing record")
+
+    def test_tag_with_retry_record_refused(self) -> None:
+        self.prepare()
+        record = self.write_record(mode="retry")
+        base = self.head()
+        result, code = self.run_step("tag", "0.2.0")
+        self.assertRefused(result, code, record, "is a retry (mode: retry)", "a release needs a full record")
+        self.assertNotIn("changes other than", " ".join(result["errors"]))
+        self.assertEqual(self.head(), base)
+
+    def test_full_record_is_used_though_a_newer_retry_record_passes(self) -> None:
+        full = eval_record.skills_hash(self.root)
+        older = self.write_record(mode="full", date="2026-12-03")
+        newer = self.write_record(mode="retry", date="2026-12-04")
+        no_mode = self.write_record(date="2026-12-02")
+        self.assertEqual(eval_record.find_passing(self.root, full).relative_to(self.root).as_posix(), newer)
+        self.assertEqual(release.find_passing_full(self.root, full).relative_to(self.root).as_posix(), older)
+        (self.root / older).unlink()
+        # a record without `mode` counts as full
+        self.assertEqual(release.find_passing_full(self.root, full).relative_to(self.root).as_posix(), no_mode)
+        (self.root / no_mode).unlink()
+        self.assertIsNone(release.find_passing_full(self.root, full))
+
+    def test_tag_takes_the_full_record_and_names_a_new_retry_one_as_extra(self) -> None:
+        self.prepare()
+        self.write_record(mode="full", date="2026-12-03")
+        retry = self.write_record(mode="retry", date="2026-12-04")
+        result, code = self.run_step("tag", "0.2.0")
+        text = " ".join(result["errors"])
+        self.assertNotIn("is a retry", text)
+        self.assertRefused(result, code, f"changes other than the stamps and one record: {retry}")
+
+    def test_tag_with_full_mode_record(self) -> None:
+        self.prepare()
+        self.write_record(mode="full")
+        result, code = self.run_step("tag", "0.2.0")
+        self.assertEqual(code, 0, result)
 
     def test_tag_with_extra_file_names_it(self) -> None:
         self.prepare()

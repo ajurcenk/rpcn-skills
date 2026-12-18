@@ -6,7 +6,7 @@ parent: none
 covers: []
 after: []
 assignee: ""
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
@@ -39,6 +39,28 @@ Verify:
   - the record names the carried-over runs.
 - `eval_record_check.py` accepts a retried record, and the record still shows 2 runs per case.
 - A full run with no flag behaves as today.
+
+1. **A retry re-runs only what failed or changed**
+   **Given** a finished run for the current skills hash, whose runs folder is complete, and a test project that has moved on since
+   **When** `run_evals.py --retry` runs
+   **Then** it re-runs every scenario with a failed run, every scenario whose `scenarios/<name>/` folder changed since that run, every new scenario, and every trigger case that was wrong or whose case folder changed
+   **And** every other run is carried over
+
+2. **A retry refuses what it can't carry**
+   **Given** a different skills hash, a different runs count or compare setting, a different Claude version or binary pins, a runner that changed (`run_scenarios.py`), or tracked changes in the test project
+   **When** `--retry` runs
+   **Then** it exits 2 and names what differs, telling the maintainer to run a full record
+
+3. **The record says what it carried**
+   **Given** a retried record
+   **When** it is written
+   **Then** it says `mode: retry`, names the earlier record and its runs folder, lists the carried and re-run scenarios (each re-run with its reason), and reports what the retry itself cost beside the total
+   **And** a full run's record says `mode: full`
+
+4. **A release uses a full record**
+   **Given** the only passing record for the current skills hash is a retry
+   **When** `tools/release.py` prepares a release
+   **Then** it refuses and asks for a full record. `eval_record_check.py` (CI) still accepts a retried record
 
 ## Constraints
 

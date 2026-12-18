@@ -113,7 +113,7 @@ record exists for the exact skill content.
 
 ```
 uv run tools/run_evals.py [--test-project ../rpcn-test-skills] [--runs 2] [--with-compare]
-                          [--concurrency 4] [--jobs 4] [--resume]
+                          [--concurrency 4] [--jobs 4] [--resume | --retry]
 ```
 
 It runs, in order: the `rpcn-test-skills` runner's own unit tests
@@ -183,6 +183,55 @@ never silently starts over: run without `--resume` for that, which overwrites
 the state. A resumed record has a `resumed` object (`state_dir`, `runs_dir`
 relative to the test project, `trigger_cases` and `scenario_runs` reused); `schema` stays 1 and
 `eval_record_check.py` takes it like any other record.
+
+**Retry.** A record passes only when every scenario passes 2/2, so one
+failed run (often a wording check, fixed in the test project afterwards) used
+to mean a full re-run, about $85. `uv run tools/run_evals.py --retry` (with
+the same flags) instead takes the last run for the current skills hash, its
+test-project HEAD and its complete runs folder, and re-runs only:
+
+- every scenario with a failed run (`failed`), every scenario whose
+  `scenarios/<name>/` folder changed since that HEAD (`git diff --name-only
+  <old head> HEAD -- scenarios/`, or any untracked file in it: `changed`),
+  every comparison scenario, whole (`comparison`: the runner may re-run a
+  finished one anyway), and every scenario that run did not have (`new`). A
+  scenario since removed is dropped.
+- every trigger case with a failed or unfinished run (`failed`), whose
+  `evals/<case>/` files changed (`changed`), or that is new (`new`), one
+  `claude plugin eval --case <name>` each.
+
+Everything else is carried over: the earlier `results.json`, without the
+scenarios to re-run, goes to `evals/results/.resume/<skills-hash12>/retry-<stamp>/`
+(with the `state.json` and trigger JSON it carries from) and is handed to
+`run_scenarios.py --resume`, and the carried trigger cases are merged with
+the re-run ones. A failed run is never carried, and no runs folder or state is
+deleted. It refuses with exit 2, naming each reason and ending "run a full
+record", when there is no earlier run for this skills hash ("no earlier run to
+retry"); when a passing record already exists for this skills hash (nothing
+to retry, and a retry's record would take its file name); when the full
+skills hash, `--runs`, `--with-compare`, the `claude --version` or
+`tools/rpcn_versions.txt` differ from that run; when the test project's
+`run_scenarios.py` or `arms.toml` changed since its HEAD; when the test
+project has tracked changes now, or had them in that run (untracked files are
+ignored); when the earlier `results.json` is missing or incomplete (finish an
+interrupted run with `--resume` first); or when the saved trigger JSON is
+missing or unreadable (an incomplete trigger case in it just re-runs). An
+interrupted retry continues with `--resume` and still writes a retry record;
+or a later `--retry` falls back to the state it started from, saved in the
+newest `retry-<stamp>/`.
+
+A retried record says `"mode": "retry"` (every other record says `"full"`)
+and has `retried_from`: the earlier record's file, its runs folder (relative
+to the test project), its test-project HEAD, the carried and re-run scenarios
+(each re-run one with its reason), the dropped scenarios, and the carried and
+re-run trigger cases. `cost_usd` stays the total of every run the record
+counts, carried ones included; `retry_cost_usd` is what the retry itself cost.
+`eval_record_check.py` (CI) accepts a retried record like any other, but
+`tools/release.py tag` needs a passing full record for the skills hash (a
+record without `mode` counts as full) and refuses when only a retry passes:
+**a release needs a full record**. Use
+`--retry` while iterating on a story; the full run, with no flag, stays the
+default and is what a release and an epic's close use.
 
 **Run time and parallelism.** One session at a time, a full default run
 took about 58 minutes (story 2.8: 954 s for the trigger gate's 90 sessions,
@@ -324,8 +373,9 @@ equals `origin/main` after a fetch, the newest `ci.yml` run on `main` is for
    `tools/shared/rpcn_check/rpcn_check.py`, syncs the skills' copies and runs
    the validator. It commits nothing, and a red validator puts every file
    back. `rpcn-refs-version` stays `gen_refs`'s.
-2. `uv run tools/run_evals.py` records a run for the stamped skills (the stamp
-   changes `skills/`, so the previous record no longer matches).
+2. `uv run tools/run_evals.py` records a full run for the stamped skills (the
+   stamp changes `skills/`, so the previous record no longer matches). A
+   `--retry` record is refused at the tag step.
 3. `uv run tools/release.py tag <version>` accepts only `prepare`'s files plus
    that one passing record under `evals/results/`, and names anything else.
    It commits them as one stamp commit and tags it `v<version>`. If tagging
