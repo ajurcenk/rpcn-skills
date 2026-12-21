@@ -3,7 +3,7 @@ title: 'The eval record re-runs only failed and changed scenarios'
 type: 'feature'
 ticket: '13'
 created: '2026-12-18'
-status: 'built'
+status: done
 baseline_revision: '160013f4aed49393ba04bb43d32eac2a8d3df827'
 route: 'full'
 route_source: 'auto'

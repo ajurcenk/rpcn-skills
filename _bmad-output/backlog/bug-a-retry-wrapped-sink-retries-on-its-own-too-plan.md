@@ -3,7 +3,7 @@ title: 'A retry-wrapped sink retries on its own too'
 type: 'bugfix'
 ticket: '15'
 created: '2026-12-18'
-status: 'built'
+status: done
 baseline_revision: '435c664a925de64d0a461fa0250f8fbf93caf5e2'
 route: 'oneshot'
 route_source: 'auto'

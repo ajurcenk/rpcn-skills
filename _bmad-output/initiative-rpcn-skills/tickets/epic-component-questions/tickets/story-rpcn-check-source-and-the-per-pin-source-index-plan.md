@@ -3,7 +3,7 @@ title: 'rpcn_check source and the per-pin source index'
 type: 'feature'
 ticket: '2'
 created: '2026-12-18'
-status: 'built'
+status: done
 baseline_revision: '9555d68beb97d19611676dd20e69b4d03b484cc0'
 route: 'full'
 route_source: 'auto'

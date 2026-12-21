@@ -28,8 +28,8 @@ Fill it this way:
 - `status`: `blocked` only when Step 1's `binary` call exits 2 (no binary,
   or one below 4.100.0); `reason` is its first `errors[].message`. Every
   other run is `complete`, with `reason` `null`: an exit 1 or 2 from
-  `list`, `fields` or `lint`, a fact outside its range and a `not known`
-  claim never block.
+  `list`, `fields`, `lint` or `source`, a fact outside its range and a
+  `not known` claim never block.
 - `artifacts`: always `[]`. rpcn-explain writes no file.
 - `checks.lint`: `pass` (exit 0) or `fail` (exit 1) only when Step 2 linted
   a file the user named; else `skipped` (a lint that exited 2 included).

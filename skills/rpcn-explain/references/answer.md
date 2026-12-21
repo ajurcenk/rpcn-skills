@@ -1,9 +1,10 @@
 # Answering a component question
 
 Read this at Step 3, with the facts files. Every claim in the reply comes
-from Step 2's `rpcn_check` output on the user's binary, or from a curated
-fact that applies to it. Anything else is `not known`: never a guess, and
-never the model's memory, even for a component it seems to know well.
+from Step 2's `rpcn_check` output on the user's binary, from a curated
+fact that applies to it, or from a source file Step 4 fetched
+(`references/source.md`). Anything else is `not known`: never a guess,
+and never the model's memory, even for a component it seems to know well.
 
 ## Labels
 
@@ -21,6 +22,10 @@ Each claim carries at least one label, in square brackets:
   takes the same shape, `[curated fact <its ## title> <low>–<high>]`,
   with the range the entry states: from 4.100.0 up to its **Fixed in**
   (that version excluded), or `4.100.0–open` when it is `open`.
+- `[source <repo> <tag>]`: what a file Step 4 fetched shows, with
+  `<repo>` and `<tag>` its `data.repo` and `data.tag`: `[source connect
+  v4.123.0]`, or `[source benthos v4.86.0]` for a benthos file
+  (`references/source.md`).
 - `[not known]`: nothing above settles it (Gaps, below).
 
 No other label. A claim that two sources back carries each of their labels.
@@ -29,9 +34,12 @@ No other label. A claim that two sources back carries each of their labels.
 
 - A `caches.md` entry applies only when `binary.version` is inside its
   **Applies to** range, both ends included, compared part by part as
-  numbers. Outside the range the entry is unused: don't state its claim;
-  that claim is `[not known]`, and what would settle it is the fact
-  proved on `<version>`.
+  numbers. Outside the range the entry is unused: don't state its claim
+  as a fact. The claim is open, so Step 4 may settle it from source; the
+  reply then says the fact is out of range (proved on `<low>–<high>`,
+  not on `<version>`). If source doesn't settle it either, the claim is
+  `[not known]`, and what would settle it is the fact proved on
+  `<version>`.
 - A failure mode applies while `binary.version` is below its **Fixed in**,
   or when that is `open`.
 - A fact whose **Proof** is a source reading (always about a component
@@ -44,6 +52,27 @@ No other label. A claim that two sources back carries each of their labels.
   (`<file>`, `<id>`): for example (`caches.md`,
   `dedupe-redpanda-lets-repeats-through`). That is where the user can
   read it.
+
+## Ranking
+
+The sources rank in this order (AD-16):
+
+1. the binary (`[binary <version>]`);
+2. a curated fact inside its range (`[curated fact …]`);
+3. source at the user's tag (`[source <repo> <tag>]`).
+
+A fact outside its range ranks below source. Source is read only for a
+claim the first two leave open. When two sources disagree on a claim,
+the higher one wins: state its claim with its label, then this line,
+naming both:
+
+`Conflict: [<higher label>] wins over [<lower label>]: <what the lower one says>.`
+
+For example `Conflict: [curated fact dedupe-redis-drops-repeats
+4.100.0–4.123.0] wins over [source connect v4.123.0]: …`. For a fact out
+of its range, don't state its claim: the line is `Conflict: [source
+<repo> <tag>] wins over [curated fact <id> <low>–<high>]: that fact is
+proved on <low>–<high>, which doesn't cover <version>.`
 
 ## A cache to back a `dedupe`
 

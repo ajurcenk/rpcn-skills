@@ -3,7 +3,7 @@ title: "The pin-roll job checks the source index's coverage"
 type: 'feature'
 ticket: '3'
 created: '2026-12-18'
-status: 'built'
+status: done
 baseline_revision: '3d1d29a95fa6d6c8bbd73bba2a85c4e4d76e629e'
 route: 'oneshot'
 route_source: 'auto'

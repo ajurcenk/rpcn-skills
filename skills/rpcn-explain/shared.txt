@@ -7,3 +7,4 @@ facts/caches.md references/caches.md
 failure-modes/author-test.md references/failure-modes.md
 failure-modes/design.md references/failure-modes-design.md
 facts/outside-services.md references/outside-services.md
+generated/source-index.json generated/source-index.json
