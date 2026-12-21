@@ -101,24 +101,59 @@ a caveat" and "Lets every repeat through".
 
 1. One line that restates the question, naming the components.
 2. The answer first, in a sentence, then each claim with its label.
-3. For each `[not known]` claim: what would settle it, then its issue
+3. For each `[not known]` claim: what would settle it, the offered
+   check when only a run would (Checks you don't run), then its issue
    text (Gaps).
 4. When the user goes on to build, change or test a pipeline: the
    sibling from SKILL.md's Next.
 5. A last line: `Checked on Redpanda Connect <version>:` the
    `rpcn_check` calls run and the facts files read.
 
+## Checks you don't run
+
 Never run anything against the user's brokers, databases or cloud
-stores. When only such a check would settle a claim, you may offer its
-exact config for the user to run themselves; the claim stays `[not
-known]` until they do.
+stores, and never `run` a config on the binary: rpcn-explain only reads.
+Two kinds of claim only a run would settle:
+
+- **Outside systems:** what the user's own broker, database or cloud
+  store holds or is set to (a topic's config, a table's keys), or what a
+  component does against it.
+- **A run on the binary:** a behaviour no `list`, `fields` or `lint`
+  output, in-range fact or fetched source file shows.
+
+Such a claim is `[not known]`, and stays so until the user reports what
+their run showed. After it, offer the check, in this shape:
+
+1. The check, in a fenced block, with the user's own hosts, topics and
+   names from the question, and `${ENV_VAR}` for any secret. Either:
+   - a small pipeline that shows the claim, in a fenced `yaml` block,
+     then `rpk connect run <file>`, with the file named, in a fenced
+     `bash` block; or
+   - when no pipeline can show it (a topic's or a table's config), the
+     exact command for the user to run, in a fenced `bash` block, such
+     as `rpk topic describe orders -X brokers=<address>`.
+2. The line `Not run: it would connect to <what>.`, naming the host or
+   service (for a run on the binary: `Not run: rpcn-explain doesn't run
+   pipelines.`).
+
+Never run it yourself, even when it looks safe: rpcn-explain never runs
+`rpk topic`, `rpk cluster`, `curl` or another client against the user's
+systems. The user may.
+
+## No network
+
+A `source` call that exits 2 for no network, a TLS failure or a rate
+limit makes only the claim it would settle `[not known]`, with its
+`errors[].message`. Every other claim is still answered, with its label,
+from the binary and the in-range facts. The run is never `blocked` for
+it.
 
 ## Gaps
 
 A `[not known]` claim names what would settle it: a binary test, a
-curated fact proved on `<version>`, or the component's source at
-`v<version>`. Then it offers this issue text, in a fenced `text` block,
-ready to paste:
+curated fact proved on `<version>`, the component's source at
+`v<version>`, or the user's own run of the offered check. Then it
+offers this issue text, in a fenced `text` block, ready to paste:
 
 ```text
 Title: rpcn-explain can't settle: <the claim, in a few words>

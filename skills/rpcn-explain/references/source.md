@@ -52,6 +52,10 @@ call: what would settle it is the function's or method's source at
   - any other error (no network or a TLS failure, rate limited, tag not
     found, over the size cap, a file that doesn't register the component):
     name its `errors[].message` beside the claim.
+
+  Only that claim is open: every other claim is still answered from the
+  binary and the in-range facts, with its label (`references/answer.md`,
+  No network).
 - **A file that doesn't settle it:** after the component's file and at
   most 5 `--path` files, the claim is `[not known]`, with the files read
   in its Checked line.

@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-18'
+updated: '2026-12-21'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -359,7 +359,7 @@ flowchart LR
 - **Rule:**
   - **The skill:** `rpcn-explain` answers questions about components and their fields: whether two components work together, which component fits a need, what a field or default does. It writes nothing in the user's project and is not a pipe in the artifact chain (AD-6). It may read a pipeline file the user names, read-only. Designing, writing, testing or changing a pipeline stays with its sibling, which it names in its reply.
   - **Sources, in order:**
-    1. **The user's binary**, through `rpcn_check`: `list`, `fields`, `lint`, and a bounded `run` on a config it writes to a temporary folder outside the project, whose input is `generate` or a file and which uses no component on the outside-services list.
+    1. **The user's binary**, through `rpcn_check`: `list`, `fields` and `lint`. The bounded `run` on a temporary config outside the project (`generate` or a file input, no outside-services component) is not used in v1: rpcn-explain stays read-only, and a behaviour only a run would settle is `not known`, with the run offered for the user (decision 2026-12-21).
     2. **Curated facts**, inside the version range their entry was proved on: the facts files and failure modes copied from `tools/shared/`, each with a `SOURCES.md` row.
     3. **Source at the user's version**, through `rpcn_check source`: the component files the question names, then at most 5 more files by `--path` along the code path that settles it (as `dedupe` → the cache's `add`).
     4. **The Redpanda Docs MCP**, only when the client has it: prose, examples, Cloud support and licence flags. Never required. Not used in v1, since evals can't rely on it: a later story adds it, and the `docs` label is unused until then.
