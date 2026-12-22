@@ -1,6 +1,6 @@
 # Caches
 
-Which caches let a `dedupe` processor drop a repeat, and what the `redpanda` cache's topic needs.
+Which caches let a `dedupe` processor drop a repeat, what the `redpanda` cache's topic needs, and when that cache's writes reach the topic.
 
 ## How `dedupe` uses a cache
 
@@ -100,7 +100,7 @@ Which caches let a `dedupe` processor drop a repeat, and what the `redpanda` cac
 - **Proof:** binary test: RealBinaryCommandsTest.test_fact_dedupe_cache_noop
 - **Sources:** redpanda-data/benthos
 
-## The `redpanda` cache's topic
+## The `redpanda` cache's topic and writes
 
 ### redpanda-cache-reads-the-whole-partition
 - **Claim:** For any use of a `redpanda` cache (a `cache` processor lookup as well as a `dedupe`), a read scans the key's whole partition from the start, and the cache's description says to compact the topic (`cleanup.policy=compact`) because only each key's latest record is needed. The cache has no TTL: the topic's retention decides how long a key stays.
@@ -113,3 +113,9 @@ Which caches let a `dedupe` processor drop a repeat, and what the `redpanda` cac
 - **Applies to:** 4.100.0–4.123.0
 - **Proof:** source reading of `redpanda`: connect internal/impl/kafka/cache_redpanda.go
 - **Sources:** redpanda-data/connect
+
+### redpanda-cache-writes-wait-for-the-produce
+- **Claim:** A `redpanda` cache's `set`, `add` and `delete` each produce one record, keyed by the cache key, to the cache's topic, and return only once that produce has finished: acknowledged by the broker, or failed, and the call returns the failure. The cache sets no acks option, so the client's default applies: every in-sync replica must acknowledge the record (`acks=-1`). `delete`'s record has no value: a tombstone. A key's partition comes from a hash of the key, so the key keeps its partition while the topic's partition count is unchanged.
+- **Applies to:** 4.100.0–4.123.0
+- **Proof:** source reading of `redpanda`: connect internal/impl/kafka/cache_redpanda.go, connect internal/impl/kafka/franz_client.go, connect go.mod
+- **Sources:** redpanda-data/connect; twmb/franz-go `pkg/kgo/producer.go` (`ProduceSync`), `pkg/kgo/config.go` (the default acks) and `pkg/kgo/partitioner.go` (`StickyKeyPartitioner`), at the version connect's go.mod pins (v1.20.7 at connect v4.100.0, v1.22.2 at v4.123.0)
