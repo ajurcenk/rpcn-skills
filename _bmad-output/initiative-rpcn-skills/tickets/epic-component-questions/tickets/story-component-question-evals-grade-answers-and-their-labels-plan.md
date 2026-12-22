@@ -104,7 +104,7 @@ context:
 - [x] Runner: `[answer]` and `gate`, with the README and unit tests.
 - [x] `tools/run_evals.py`: honour `gate` in `summarize`, the record's `passed`, and `plan_retry`. Add tests and the README line.
 - [x] Scenarios: the `[answer]` on `dedupe_redpanda`, plus `ttl_redpanda`, `send_timing_redpanda` and `reworded_kafka_cache` (ungated), with load tests.
-- [ ] After the batch D record (paid, with the user's go-ahead): write the reworded case's result (its runs passed, and what the answers said) into the epic's Notes as a dated line.
+- [x] After the batch D record (paid, with the user's go-ahead): write the reworded case's result (its runs passed, and what the answers said) into the epic's Notes as a dated line.
 
 **Acceptance Criteria:**
 - Given every `tools/` suite on both pins and the test project's tests, when they run, then all pass (`eval_record_check` excepted until the batch D record).
