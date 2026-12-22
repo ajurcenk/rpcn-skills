@@ -12,7 +12,9 @@ Run: uv run tools/tests/test_eval_record.py
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -29,12 +31,14 @@ TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 
 import eval_record  # noqa: E402
+import run_evals as run_evals_mod  # noqa: E402
 
 CHECK = TOOLS / "eval_record_check.py"
 RUN_EVALS = TOOLS / "run_evals.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 POSITIVES = [f"rpcn-test__trigger_p{i}" for i in range(8)]
+UNGATED = "rpcn-test__ungated"
 NEGATIVES = [f"rpcn-test__miss_n{i}" for i in range(6)]
 
 
@@ -292,6 +296,8 @@ FAKE_RUNNER = """# /// script
 # ///
 # Fake run_scenarios.py: writes a synthetic results.json; --resume reuses the
 # earlier runs with a verdict, FAKE_SCENARIO_INTERRUPT=<n> stops after n new runs.
+# A scenario whose expect.toml holds `gate = false` gets "gate": false and is
+# left out of the top-level passed, as the real runner does.
 import argparse, json, os, sys
 from pathlib import Path
 
@@ -330,6 +336,9 @@ save = lambda: (out / "results.json").write_text(json.dumps(results))
 for name in a.scenario:
     runs = []
     entry = {"name": name, "runs": runs}
+    expect = Path(__file__).parent / "scenarios" / name / "expect.toml"
+    if expect.is_file() and "gate = false" in expect.read_text():
+        entry["gate"] = False
     results["scenarios"].append(entry)
     for i in range(1, a.runs + 1):
         if i in kept.get(name, {}):
@@ -348,8 +357,14 @@ for name in a.scenario:
     if "compare" in name:
         entry["comparison"] = {"winner": "ours", "judge": {"cost_usd": 0.5},
                                "runs": {"ours": runs, "bare": [{"cost_usd": 0.1}]}}
-results["passed"] = all(s["passed"] for s in results["scenarios"])
+results["passed"] = all(s["passed"] for s in results["scenarios"] if s.get("gate", True))
 crashed = 1 if os.environ.get("FAKE_ARMS_CRASHED") else 0
+for s in results["scenarios"]:
+    if "comparison" in s:
+        s["comparison"]["crashed_runs"] = crashed
+# as the real runner: an ungated comparison's crashed runs are left out
+crashed = sum(s["comparison"]["crashed_runs"] for s in results["scenarios"]
+              if "comparison" in s and s.get("gate", True))
 results["arms_crashed"] = crashed
 save()
 print("scenario progress line", flush=True)
@@ -591,6 +606,38 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
         self.assertEqual(rec["scenarios"][0], {"name": "rpcn-test__lint_broken",
                                                "result": "FAIL", "runs": 2, "passed": 0})
 
+    def test_ungated_failure_is_recorded_and_never_fails_the_record(self) -> None:
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
+        proc = self.run_evals(FAKE_SCENARIO_FAIL=UNGATED)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        rec = self.only_record()
+        self.assertTrue(rec["passed"])
+        self.assertEqual(rec["scenarios"], [
+            {"name": "rpcn-test__lint_broken", "result": "PASS", "runs": 2, "passed": 2},
+            {"name": UNGATED, "result": "FAIL", "runs": 2, "passed": 0, "gate": False}])
+        self.assertIn(f"scenarios: {UNGATED} FAIL 0/2 (not gated)", proc.stdout)
+        self.assertEqual(self.check_code(), 0)
+
+    def test_ungated_pass_never_passes_a_failing_record(self) -> None:
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
+        proc = self.run_evals(FAKE_SCENARIO_FAIL="rpcn-test__lint_broken")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        rec = self.only_record()
+        self.assertFalse(rec["passed"])
+        self.assertEqual(rec["scenarios"][1], {"name": UNGATED, "result": "PASS", "runs": 2, "passed": 2,
+                                               "gate": False})
+        self.assertEqual(self.check_code(), 1)
+
+    def test_summarize_copies_an_ungated_row(self) -> None:
+        # the summarize/record rule, without the runner: an ungated FAIL row is ignored
+        results = {"scenarios": [
+            {"name": "a", "passed": True, "runs": [{"passed": True}]},
+            {"name": "b", "passed": False, "gate": False, "runs": [{"passed": False}]}]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows, _, _ = run_evals_mod.summarize(results, ["a", "b"])
+        self.assertEqual(rows[0], {"name": "a", "result": "PASS", "runs": 1, "passed": 1})
+        self.assertEqual(rows[1], {"name": "b", "result": "FAIL", "runs": 1, "passed": 0, "gate": False})
+
     def test_passing_record_kept_when_a_later_run_fails(self) -> None:
         self.assertEqual(self.run_evals().returncode, 0)
         passing = self.records()
@@ -617,6 +664,28 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
         self.assertFalse(rec["passed"])
         self.assertTrue(all(r["result"] == "PASS" for r in rec["scenarios"]))
         self.assertTrue(rec["trigger"]["ok"])
+
+    def test_crashed_arm_of_an_ungated_comparison_never_fails_the_record(self) -> None:
+        write(self.project / "scenarios/rpcn-test__compare_lint/expect.toml",
+              'skill = "rpcn-test"\ngate = false\n[compare]\nenabled = true\n')
+        proc = self.run_evals("--with-compare", FAKE_ARMS_CRASHED="1")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        rec = self.only_record()
+        self.assertTrue(rec["passed"])
+        by = {r["name"]: r for r in rec["scenarios"]}
+        self.assertEqual(by["rpcn-test__compare_lint"]["gate"], False)
+
+    def test_arms_crashed_leaves_out_ungated_entries(self) -> None:
+        def data(gate: bool, total: int = 1) -> dict:
+            entry = {"name": "c", "comparison": {"crashed_runs": 1}}
+            if not gate:
+                entry["gate"] = False
+            return {"arms_crashed": total, "scenarios": [{"name": "a"}, entry]}
+        self.assertEqual(run_evals_mod.arms_crashed(data(True)), 1)
+        # even when the runner counted it (an older runner), an ungated entry's crash is left out
+        self.assertEqual(run_evals_mod.arms_crashed(data(False)), 0)
+        # no crashed_runs on the entries: the runner's own count
+        self.assertEqual(run_evals_mod.arms_crashed({"arms_crashed": 2, "scenarios": [{"name": "a"}]}), 2)
 
     def test_git_failure_exits_2_without_record(self) -> None:
         write(self.repo / ".git", "gitdir: /nonexistent/gitdir\n")
@@ -1140,6 +1209,47 @@ class RetryTests(RunEvalsHarness, unittest.TestCase):
         self.assertAlmostEqual(rec["retry_cost_usd"], 3 * 0.5)
         self.assertAlmostEqual(rec["cost_usd"], 3.0 + 3 * 0.5 + 1.0)
         self.assertTrue(rec["passed"])
+
+    def ungated(self) -> None:
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
+
+    def test_failed_ungated_scenario_is_carried_not_rerun(self) -> None:
+        self.ungated()
+        self.commit("ungated")
+        # the earlier run failed on a gated scenario, and the ungated one failed too
+        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
+        old = json.loads((self.project / "runs/t1/results.json").read_text())
+        for e in old["scenarios"]:  # FAKE_SCENARIO_FAIL takes one name: fail the ungated one by hand
+            if e["name"] == UNGATED:
+                for r in e["runs"]:
+                    r["passed"] = False
+                e["passed"], e["pass_count"] = False, 0
+        (self.project / "runs/t1/results.json").write_text(json.dumps(old))
+        self.retry()
+        rec = self.retry_record()
+        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": LINT, "reason": "failed"}])
+        self.assertEqual(rec["retried_from"]["carried_scenarios"], [SECOND, UNGATED])
+        self.assertTrue(rec["passed"])
+        by = {r["name"]: r for r in rec["scenarios"]}
+        self.assertEqual(by[UNGATED], {"name": UNGATED, "result": "FAIL", "runs": 2, "passed": 0, "gate": False})
+
+    def test_changed_or_new_ungated_scenario_reruns(self) -> None:
+        self.first_run()
+        self.ungated()
+        self.commit("new ungated")
+        self.retry()
+        self.assertEqual(self.retry_record()["retried_from"]["rerun_scenarios"],
+                         [{"name": UNGATED, "reason": "new"}])
+        for path in self.records():
+            if ".failed-" not in path.name:
+                path.unlink()
+        write(self.project / f"scenarios/{UNGATED}/expect.toml",
+              'skill = "rpcn-explain"\ngate = false\n# reworded\n')
+        self.commit("changed ungated")
+        self.retry()
+        recs = [json.loads(p.read_text()) for p in self.records()]
+        rerun = [r["retried_from"]["rerun_scenarios"] for r in recs if r.get("mode") == "retry"]
+        self.assertEqual(rerun, [[{"name": UNGATED, "reason": "changed"}]])
 
     def test_comparison_scenario_always_reruns_whole(self) -> None:
         self.first_run(0, "--with-compare")  # it passed, and still re-runs

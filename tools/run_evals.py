@@ -26,7 +26,7 @@ record):
 
   {"schema": 1, "skills_hash", "date", "git_head", "dirty", "plugin_version",
    "claude_version", "trigger": <gate JSON>,
-   "scenarios": [{"name", "result": "PASS"|"FAIL", "runs", "passed"}],
+   "scenarios": [{"name", "result": "PASS"|"FAIL", "runs", "passed"[, "gate": false]}],
    "compare": {<scenario>: <winner>} | null, "passed": bool, "cost_usd"}
 
 plus "mode": "full" (every case and scenario ran in this run, or in the
@@ -92,9 +92,13 @@ tools/release.py does not: a release needs a full record. Old runs folders and
 state are never deleted.
 
 `scenarios[].runs` is the number of runs and `scenarios[].passed` the number
-that passed. The top-level `passed` is true only when the gate is ok, every
-scenario passed, and run_scenarios.py exited 0 with top-level `passed` true and
-no crashed comparison arm. The record is written even when it fails. A record
+that passed. A scenario with `gate = false` in its expect.toml has
+`"gate": false` on its row: it is run and recorded, but never decides the
+record. The top-level `passed` is true only when the gate is ok, every
+gated scenario passed, and run_scenarios.py exited 0 with top-level `passed`
+true (the runner ignores ungated scenarios too) and no crashed comparison
+arm. A --retry re-runs an ungated scenario only when it is changed or new,
+never because it failed. The record is written even when it fails. A record
 can pass only with --runs >= 2 (eval_gate requires 2 runs per case); fewer is
 a smoke run.
 
@@ -488,12 +492,23 @@ def run_scenarios(root: Path, project: Path, names: list[str], runs: int,
         raise SetupError(f"cannot read {results_path}: {exc}")
     if not isinstance(data, dict) or not isinstance(data.get("scenarios"), list):
         raise SetupError(f"{results_path} has no scenarios[] list")
-    crashed = data.get("arms_crashed")
+    crashed = arms_crashed(data)
     ok = code == 0 and data.get("passed") is True and not crashed
     if not ok:
         say(f"scenarios: run not passed (exit {code}, passed={data.get('passed')}, "
             f"arms_crashed={crashed})")
     return data, ok
+
+
+def arms_crashed(data: dict) -> object:
+    """The crashed comparison-arm runs that fail the record: from the entries'
+    `comparison.crashed_runs` when they carry it, leaving out ungated entries
+    (`"gate": false`), else the runner's `arms_crashed`."""
+    comps = [s for s in data["scenarios"] if isinstance(s, dict) and isinstance(s.get("comparison"), dict)
+             and type(s["comparison"].get("crashed_runs")) is int]
+    if comps:
+        return sum(s["comparison"]["crashed_runs"] for s in comps if s.get("gate") is not False)
+    return data.get("arms_crashed")
 
 
 def stop_child(proc: subprocess.Popen, grace_s: float = 15) -> None:
@@ -542,9 +557,12 @@ def summarize(results: dict, names: list[str]) -> tuple[list[dict], dict, float]
             continue
         runs = sc.get("runs") if isinstance(sc.get("runs"), list) else []
         passed = sc.get("passed") is True
-        rows.append({"name": sc.get("name"), "result": "PASS" if passed else "FAIL",
-                     "runs": len(runs),
-                     "passed": sum(1 for r in runs if isinstance(r, dict) and r.get("passed") is True)})
+        row = {"name": sc.get("name"), "result": "PASS" if passed else "FAIL",
+               "runs": len(runs),
+               "passed": sum(1 for r in runs if isinstance(r, dict) and r.get("passed") is True)}
+        if sc.get("gate") is False:  # gate = false: recorded, never deciding the record's `passed`
+            row["gate"] = False
+        rows.append(row)
         seen.add(sc.get("name"))
         comp = sc.get("comparison")
         if isinstance(comp, dict):
@@ -554,7 +572,8 @@ def summarize(results: dict, names: list[str]) -> tuple[list[dict], dict, float]
         if name not in seen:
             rows.append({"name": name, "result": "FAIL", "runs": 0, "passed": 0})
     for row in rows:
-        say(f"scenarios: {row['name']} {row['result']} {row['passed']}/{row['runs']}")
+        say(f"scenarios: {row['name']} {row['result']} {row['passed']}/{row['runs']}"
+            + (" (not gated)" if row.get("gate") is False else ""))
     return rows, winners, cost
 
 
@@ -854,8 +873,8 @@ def plan_retry(root: Path, project: Path, folder: Path, now: dict) -> dict:
         raise SetupError("cannot retry: " + "; ".join(diffs) + f"; {FULL_RUN}")
     assert isinstance(saved, dict)
 
-    # Scenarios: new, comparison (always whole), failed, changed (tracked in git,
-    # or with any untracked file in its folder).
+    # Scenarios: new, comparison (always whole), failed (gated only), changed
+    # (tracked in git, or with any untracked file in its folder).
     changed = {p.split("/")[1] for p in changed_paths if p.startswith("scenarios/") and p.count("/") >= 2}
     untracked = git(project, "status", "--porcelain", "-uall", "--", "scenarios/") or ""
     for ln in untracked.splitlines():
@@ -872,7 +891,8 @@ def plan_retry(root: Path, project: Path, folder: Path, now: dict) -> dict:
         elif isinstance(entry.get("comparison"), dict) or (expect.is_file() and is_compare(expect)):
             # the runner may re-run a finished comparison anyway (comparison_reusable), so never carry one
             rerun.append({"name": name, "reason": "comparison"})
-        elif scenario_failed(entry):
+        elif scenario_failed(entry) and entry.get("gate") is not False:
+            # an ungated scenario (gate = false) re-runs only when it is changed or new
             rerun.append({"name": name, "reason": "failed"})
         elif name in changed:
             rerun.append({"name": name, "reason": "changed"})
@@ -1071,7 +1091,7 @@ def main(argv: list[str] | None = None) -> int:
     record["scenarios"] = rows
     record["compare"] = winners if args.with_compare else None
     record["passed"] = (gate.get("ok") is True and scenarios_ok and bool(rows)
-                        and all(r["result"] == "PASS" for r in rows))
+                        and all(r["result"] == "PASS" for r in rows if r.get("gate", True)))
     record["cost_usd"] = round(_num(trigger_cost) + scenario_cost, 4)
     if args.resume:
         reused_runs = results.get("reused_runs")

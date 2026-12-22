@@ -146,8 +146,11 @@ A passing run writes
 `evals/results/<YYYY-MM-DD>-<skills-hash12>.json`. A failing run still writes
 its record, as `<YYYY-MM-DD>-<skills-hash12>.failed-<HHMMSS>.json`: the check
 ignores that name, so a failed re-run never replaces a passing record. `passed`
-is true only when the gate is ok, every scenario passed and `run_scenarios.py`
-exited 0 with no crashed comparison arm. Exit 0 passed, 1 not passed, 2 setup
+is true only when the gate is ok, every gated scenario passed and `run_scenarios.py`
+exited 0 with no crashed comparison arm. A record ignores ungated rows: a
+scenario with `gate = false` (such as `rpcn-explain__reworded_kafka_cache`, a
+measured case) is run and recorded with `"gate": false` on its row, but it
+never fails a record and never passes one that would fail. Exit 0 passed, 1 not passed, 2 setup
 error (no record), which includes a gate exit 2 (an incomplete suite): then no
 scenario runs.
 
@@ -186,13 +189,14 @@ the state. A resumed record has a `resumed` object (`state_dir`, `runs_dir`
 relative to the test project, `trigger_cases` and `scenario_runs` reused); `schema` stays 1 and
 `eval_record_check.py` takes it like any other record.
 
-**Retry.** A record passes only when every scenario passes 2/2, so one
+**Retry.** A record passes only when every gated scenario passes 2/2, so one
 failed run (often a wording check, fixed in the test project afterwards) used
 to mean a full re-run, about $85. `uv run tools/run_evals.py --retry` (with
 the same flags) instead takes the last run for the current skills hash, its
 test-project HEAD and its complete runs folder, and re-runs only:
 
-- every scenario with a failed run (`failed`), every scenario whose
+- every gated scenario with a failed run (`failed`; an ungated one, `gate =
+  false`, re-runs only when changed or new), every scenario whose
   `scenarios/<name>/` folder changed since that HEAD (`git diff --name-only
   <old head> HEAD -- scenarios/`, or any untracked file in it: `changed`),
   every comparison scenario, whole (`comparison`: the runner may re-run a
@@ -206,7 +210,7 @@ Everything else is carried over: the earlier `results.json`, without the
 scenarios to re-run, goes to `evals/results/.resume/<skills-hash12>/retry-<stamp>/`
 (with the `state.json` and trigger JSON it carries from) and is handed to
 `run_scenarios.py --resume`, and the carried trigger cases are merged with
-the re-run ones. A failed run is never carried, and no runs folder or state is
+the re-run ones. A failed run of a gated scenario is never carried, and no runs folder or state is
 deleted. It refuses with exit 2, naming each reason and ending "run a full
 record", when there is no earlier run for this skills hash ("no earlier run to
 retry"); when a passing record already exists for this skills hash (nothing
