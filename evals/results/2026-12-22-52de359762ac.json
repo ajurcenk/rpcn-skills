@@ -1,0 +1,744 @@
+{
+  "schema": 1,
+  "skills_hash": "52de359762ace21c188f3c5008c28d948aacdd119d98efb37613ba69d3b5bb71",
+  "date": "2026-12-22",
+  "git_head": "e6720cfbe36342e682ebca47edfe873abded5164",
+  "dirty": false,
+  "plugin_version": "0.1.0",
+  "claude_version": "2.1.355 (Claude Code)",
+  "trigger": {
+    "ok": true,
+    "accuracy": 1.0,
+    "runs_total": 118,
+    "runs_correct": 118,
+    "positives": {
+      "runs": 66,
+      "correct": 66
+    },
+    "negatives": {
+      "runs": 52,
+      "correct": 52
+    },
+    "failed_runs": [],
+    "partial": false
+  },
+  "scenarios": [
+    {
+      "name": "rpcn-author__apply_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__ask_existing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__ask_first",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__assume_headless",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__chain_change_departs",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__chain_design_change",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_apply",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_departs_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_note_stale",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_overwrite",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_propose",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_stale",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__change_unlisted",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_change_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_change_no_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_change_none",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_deviation",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_draft",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_not_ready",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__design_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__draft_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__env_var_lint_default",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__existing_file",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__implied_required",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__stale_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__write_blobl",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-author__write_resources_yml",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__ask_answered",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__ask_failure_open",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__ask_first",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__ask_go_ahead",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__ask_key_open",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_batching",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_dlq_retry",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_headless_draft",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_idempotency",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_ordering",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__chain_tracer",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__describe_existing_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__describe_missing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__describe_no_target",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__describe_pipeline",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__describe_unlisted",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__existing_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__headless_drop",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__newcomer_e2e",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__pattern_batching",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__pattern_default_dlq",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__pattern_dlq_retry",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__pattern_idempotency",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__pattern_ordering",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__rerun_ask",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__rerun_bad_header",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__rerun_deviations",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__rerun_none",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-design__unlisted_component",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__dedupe_redpanda",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__fact_beats_source",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__no_network",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__not_indexed",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__outside_cluster",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-explain__source_only",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__design_deviation_recorded",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__design_deviation_resolved",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__design_mismatch",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__design_ok",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__dry_run_error",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__dry_run_needs_service",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__dry_run_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__fix_own_tests",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__lint_broken",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__lint_subfolder",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__lint_subfolder_valid",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__samples_bug",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__samples_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__samples_written",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__unit_bug",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__unit_existing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    },
+    {
+      "name": "rpcn-test__unit_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2
+    }
+  ],
+  "compare": null,
+  "passed": true,
+  "cost_usd": 101.5381,
+  "mode": "retry",
+  "retried_from": {
+    "record": "evals/results/2026-12-22-52de359762ac.failed-124643.json",
+    "runs_dir": "runs/20261222-122510",
+    "test_project_head": "a32eefa080a0ab35d47fd31f06ad702f82c7c74e",
+    "carried_scenarios": [
+      "rpcn-author__apply_report",
+      "rpcn-author__ask_existing",
+      "rpcn-author__ask_first",
+      "rpcn-author__assume_headless",
+      "rpcn-author__chain_change_departs",
+      "rpcn-author__chain_design_change",
+      "rpcn-author__change_apply",
+      "rpcn-author__change_departs_edit",
+      "rpcn-author__change_edit",
+      "rpcn-author__change_note_stale",
+      "rpcn-author__change_overwrite",
+      "rpcn-author__change_propose",
+      "rpcn-author__change_stale",
+      "rpcn-author__change_unlisted",
+      "rpcn-author__design_change_edit",
+      "rpcn-author__design_change_no_note",
+      "rpcn-author__design_change_none",
+      "rpcn-author__design_deviation",
+      "rpcn-author__design_draft",
+      "rpcn-author__design_not_ready",
+      "rpcn-author__design_note",
+      "rpcn-author__draft_report",
+      "rpcn-author__env_var_lint_default",
+      "rpcn-author__existing_file",
+      "rpcn-author__implied_required",
+      "rpcn-author__newer_binary",
+      "rpcn-author__npx_miss",
+      "rpcn-author__npx_trigger",
+      "rpcn-author__stale_report",
+      "rpcn-author__write_blobl",
+      "rpcn-author__write_resources_yml",
+      "rpcn-design__ask_answered",
+      "rpcn-design__ask_failure_open",
+      "rpcn-design__ask_first",
+      "rpcn-design__ask_go_ahead",
+      "rpcn-design__ask_key_open",
+      "rpcn-design__chain_batching",
+      "rpcn-design__chain_dlq_retry",
+      "rpcn-design__chain_headless_draft",
+      "rpcn-design__chain_idempotency",
+      "rpcn-design__chain_ordering",
+      "rpcn-design__chain_tracer",
+      "rpcn-design__describe_existing_note",
+      "rpcn-design__describe_missing",
+      "rpcn-design__describe_no_target",
+      "rpcn-design__describe_pipeline",
+      "rpcn-design__describe_unlisted",
+      "rpcn-design__existing_note",
+      "rpcn-design__headless_drop",
+      "rpcn-design__newcomer_e2e",
+      "rpcn-design__newer_binary",
+      "rpcn-design__npx_miss",
+      "rpcn-design__npx_trigger",
+      "rpcn-design__pattern_batching",
+      "rpcn-design__pattern_default_dlq",
+      "rpcn-design__pattern_dlq_retry",
+      "rpcn-design__pattern_idempotency",
+      "rpcn-design__pattern_ordering",
+      "rpcn-design__rerun_ask",
+      "rpcn-design__rerun_bad_header",
+      "rpcn-design__rerun_deviations",
+      "rpcn-design__rerun_none",
+      "rpcn-design__unlisted_component",
+      "rpcn-explain__dedupe_redpanda",
+      "rpcn-explain__fact_beats_source",
+      "rpcn-explain__no_network",
+      "rpcn-explain__not_indexed",
+      "rpcn-explain__npx_miss",
+      "rpcn-explain__npx_trigger",
+      "rpcn-explain__source_only",
+      "rpcn-test__design_deviation_recorded",
+      "rpcn-test__design_deviation_resolved",
+      "rpcn-test__design_mismatch",
+      "rpcn-test__design_ok",
+      "rpcn-test__dry_run_error",
+      "rpcn-test__dry_run_needs_service",
+      "rpcn-test__dry_run_pass",
+      "rpcn-test__fix_own_tests",
+      "rpcn-test__lint_broken",
+      "rpcn-test__lint_subfolder",
+      "rpcn-test__lint_subfolder_valid",
+      "rpcn-test__newer_binary",
+      "rpcn-test__npx_miss",
+      "rpcn-test__npx_trigger",
+      "rpcn-test__samples_bug",
+      "rpcn-test__samples_pass",
+      "rpcn-test__samples_written",
+      "rpcn-test__unit_bug",
+      "rpcn-test__unit_existing",
+      "rpcn-test__unit_pass"
+    ],
+    "rerun_scenarios": [
+      {
+        "name": "rpcn-explain__outside_cluster",
+        "reason": "failed"
+      }
+    ],
+    "dropped_scenarios": [],
+    "carried_trigger_cases": [
+      "rpcn-author__miss_deploy_k8s",
+      "rpcn-author__miss_describe_pipeline",
+      "rpcn-author__miss_design_pipeline",
+      "rpcn-author__miss_kafka_connect",
+      "rpcn-author__miss_lint_pipeline",
+      "rpcn-author__miss_python_consumer",
+      "rpcn-author__miss_test_pipeline",
+      "rpcn-author__trigger_apply_design_change",
+      "rpcn-author__trigger_apply_report",
+      "rpcn-author__trigger_build_config",
+      "rpcn-author__trigger_change_pipeline",
+      "rpcn-author__trigger_create_kafka_to_s3",
+      "rpcn-author__trigger_describe_flow",
+      "rpcn-author__trigger_fix_from_report",
+      "rpcn-author__trigger_from_design_note",
+      "rpcn-author__trigger_generate_yaml",
+      "rpcn-author__trigger_new_pipeline_file",
+      "rpcn-author__trigger_write_pipeline",
+      "rpcn-design__miss_apply_design_change",
+      "rpcn-design__miss_change_pipeline",
+      "rpcn-design__miss_kafka_streams",
+      "rpcn-design__miss_lint_pipeline",
+      "rpcn-design__miss_test_pipeline",
+      "rpcn-design__miss_write_yaml",
+      "rpcn-design__trigger_describe_existing",
+      "rpcn-design__trigger_describe_pipeline",
+      "rpcn-design__trigger_design_note",
+      "rpcn-design__trigger_design_pipeline",
+      "rpcn-design__trigger_failure_handling",
+      "rpcn-design__trigger_plan_flow",
+      "rpcn-design__trigger_update_note",
+      "rpcn-explain__miss_binary_version",
+      "rpcn-explain__miss_design_pipeline",
+      "rpcn-explain__miss_lint_pipeline",
+      "rpcn-explain__miss_write_pipeline",
+      "rpcn-explain__trigger_cache_restart",
+      "rpcn-explain__trigger_dedupe_cache",
+      "rpcn-explain__trigger_field_default",
+      "rpcn-test__miss_apply_report",
+      "rpcn-test__miss_broker_health",
+      "rpcn-test__miss_change_pipeline",
+      "rpcn-test__miss_deploy_k8s",
+      "rpcn-test__miss_design_note",
+      "rpcn-test__miss_explain_bloblang",
+      "rpcn-test__miss_kafka_connect",
+      "rpcn-test__miss_lint_python",
+      "rpcn-test__miss_write_new_pipeline",
+      "rpcn-test__trigger_bloblang_samples",
+      "rpcn-test__trigger_check_yaml_errors",
+      "rpcn-test__trigger_config_valid",
+      "rpcn-test__trigger_design_check",
+      "rpcn-test__trigger_dry_run",
+      "rpcn-test__trigger_inline_broken",
+      "rpcn-test__trigger_installed",
+      "rpcn-test__trigger_lint_fails",
+      "rpcn-test__trigger_lint_pipeline",
+      "rpcn-test__trigger_rpk_version",
+      "rpcn-test__trigger_test_pipeline",
+      "rpcn-test__trigger_unit_tests"
+    ],
+    "rerun_trigger_cases": []
+  },
+  "retry_cost_usd": 0.5736
+}
