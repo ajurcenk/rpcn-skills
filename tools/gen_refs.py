@@ -40,7 +40,14 @@ Writes four things:
       `service.(Must)?Register<Kind>("<name>", ...)` in a `*.go` file (not
       `_test.go`), or a `.tmpl.yaml` template by its `name:` and `type:`.
       Connect wins a clash. A Go file with a positive `//go:build` tag (`wasm`)
-      is skipped, a negated one (`!wasm`) kept; `config/template_examples` and
+      is skipped, a negated one (`!wasm`) kept. Two known limits, neither on
+      a pin: a `!` before a parenthesis negates nothing, so `!(wasm || js)`
+      counts as positive and the file is skipped (when it is a component's
+      only registering file, the run fails loudly with a source gap); and the
+      constraints a file name implies (`_js.go`, `_windows.go`) are not
+      applied, so such a variant is indexed like any file (when it and the
+      normal file both register a component, the first path in sorted order
+      wins, with no error); `config/template_examples` and
       the folders the Go tool ignores (testdata, vendor, `.`/`_` names) are
       never indexed. The sources are the codeload tarballs
       https://codeload.github.com/redpanda-data/{connect,benthos}/tar.gz/refs/tags/<tag>

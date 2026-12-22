@@ -3,7 +3,7 @@ title: 'Component-question evals grade answers and their labels'
 type: 'feature'
 ticket: '8'
 created: '2026-12-22'
-status: 'built'
+status: done
 baseline_revision: 'ddfaf0750c8db850cfefcb92b476027037720450'
 route: 'full'
 route_source: 'auto'

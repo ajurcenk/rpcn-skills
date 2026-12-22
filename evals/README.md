@@ -162,7 +162,15 @@ one (Ctrl-C, a dead session) need not start again from the first case:
 `uv run tools/run_evals.py --resume` (with the same flags) continues the last
 run for the current skills hash. Every run keeps its state in
 `evals/results/.resume/<skills-hash12>/` (gitignored, never committed):
-`state.json`, written atomically, and the trigger JSON. A resume reuses only
+`state.json`, written atomically, and the trigger JSON. These folders
+accumulate (one per skills hash ever run, about 10 MB for 18 today) and
+nothing deletes them. One is safe to delete by hand once no `--resume` or
+`--retry` will use it. `--resume` and `--retry` read only the current skills
+hash's folder (the first 12 characters of the `skills_hash` that
+`uv run tools/eval_record_check.py` prints), its `retry-<stamp>/` copies
+included, so any other folder may go. Keep the current one while its record
+is unfinished or failed. A hash comes back when `skills/` is reverted to
+earlier content, so an old folder you delete can't be retried again. A resume reuses only
 work that is provably the same, and keeps it whether it passed or failed, so it
 never retries a failure away:
 

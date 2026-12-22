@@ -3,7 +3,7 @@ title: 'The siblings name rpcn-explain in Not for and Next'
 type: 'feature'
 ticket: '7'
 created: '2026-12-22'
-status: 'built'
+status: done
 baseline_revision: '663e512f89193bfa6093dd84138a41c185209f07'
 route: 'full'
 route_source: 'auto'
