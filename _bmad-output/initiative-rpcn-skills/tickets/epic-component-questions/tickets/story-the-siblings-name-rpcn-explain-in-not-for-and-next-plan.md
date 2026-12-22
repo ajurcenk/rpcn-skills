@@ -149,3 +149,5 @@ context:
 | 8 | No scenario for "`not known` stays `[blocking]`" | low | patch | Scenario (c). |
 | 9 | AD-9's sibling eval negatives are missing | medium | patch | Add `evals/rpcn-{design,author,test}__miss_component_question`. |
 | 10 | A test name claims "calls" | low | patch | Rename it. |
+
+**After the batch D record (2026-12-22, `2026-12-22-b37625662931.failed-152723.json`):** `rpcn-design__headless_drop` failed 1 of 2. Design treated the request's own stated intent ("logged and dropped") as a `[blocking]` question for rpcn-explain about a `drop_on` output it had chosen itself, and ended `blocked`. That's a regression from this story. Fixed in `questions.md`: a behaviour the request states as intent is written as intent (pattern 1), never as a component question.

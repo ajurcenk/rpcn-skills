@@ -66,8 +66,10 @@ call: what would settle it is the function's or method's source at
 
 - `RCL` (the Redpanda Community License) or `unknown` (no licence line,
   read as RCL): paraphrase in your own words. Quote nothing beyond
-  identifiers: field, function and type names. Say the file is
-  paraphrased because of its licence.
+  identifiers: field, function and type names. Paraphrase means new
+  wording: never reuse a phrase of the file's code comments or text,
+  even without quotation marks. Say the file is paraphrased because of
+  its licence.
 - `Apache-2.0` (a connect file) or `MIT` (every benthos file): you may
   quote a few short lines, naming the file.
 

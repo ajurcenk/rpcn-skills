@@ -139,3 +139,5 @@ context:
 | 5 | The matrix row "Fetch fails" has no proving scenario | medium | reject | Epic decision (2026-12-17, set check ask 3): story 5 owns the no-network simulation. Its scenario proves this row in the same batch C record. |
 | 6 | The description's "(binary, curated fact or not known)" now leaves out `source` | low | intent question, resolved | The user chose (a), 2026-12-21. The description now says "(binary, curated fact, source or not known)", 1,020 characters, and the frozen Always records the change. The batch C record's trigger suite checks the routing. |
 | 7 | The out-of-range conflict line asks to state a claim that "Which facts apply" calls unused | low | patch | For out of range, the reply says a curated fact for `<range>` doesn't cover `<version>`, without stating its claim as fact. |
+
+**After the batch D record (2026-12-22):** `rpcn-explain__fact_beats_source` failed 1 of 2. The reply paraphrased the RCL fixture, but reused one of its comment's phrases word for word, without quotation marks. Fixed in `source.md`: paraphrase means new wording, with no phrase of the file's comments or text reused.

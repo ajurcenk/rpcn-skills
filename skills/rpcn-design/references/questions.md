@@ -129,6 +129,12 @@ is settled only by Steps 3 and 4 (what `list` and `fields` report), a
 never state it from memory, and never call rpcn-explain yourself: it is
 an open decision naming rpcn-explain, holding the exact question:
 
+It is never a behaviour the request states as intent. "A message that
+fails is logged and dropped" is pattern 1's intent: write it as intent
+(no `fallback`, as `patterns.md` says), with no component chosen to
+carry it and no question about one. Only a behaviour the request relies
+on without stating it is a component question.
+
 - **The request relies on it** (the answer could change a component, or
   whether the pipeline does what the request asks):
   `[blocking] <the exact question>? (ask rpcn-explain).` The note is
