@@ -35,10 +35,18 @@ Fill it this way:
     (`rerun.md`) over a note whose check exited 0 or 1 is not blocked
     by the note it rewrites.
   - a Step 6 `hash --check` that still fails after 2 fixes of the header
+  - a `[blocking]` open decision naming rpcn-explain (`questions.md`, "A
+    component question nothing settles"), a re-run's included: the note
+    is still written as `draft` and listed in `artifacts`, and `reason`
+    is that decision's question, naming rpcn-explain. An open component
+    question the design depends on counts as a missing required input
+    (AD-8), so it makes the run `blocked` and wins over every rule that
+    says `complete` or never `blocked` (such as SKILL.md Step 2's named
+    pipeline that doesn't exist, or a `draft` note)
 
   Otherwise `complete`. A pick made in place of a question never blocks.
-  Neither does a `draft` note with a `[blocking]` open decision: the run
-  ends `complete`, and that item goes in `open_questions`.
+  Neither does a `draft` note with any other `[blocking]` open decision:
+  the run ends `complete`, and that item goes in `open_questions`.
 - `checks.lint` and `checks.tests`: always `skipped`. rpcn-design writes
   no pipeline, so nothing is linted or tested.
 - `artifacts`: the note, as a path from the project root, when it was

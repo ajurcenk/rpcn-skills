@@ -21,7 +21,10 @@ Name a field (such as `max_retries`, `batching.count`, `max_in_flight`)
 only when Step 4's `fields` output for that component lists it; otherwise
 state the value as intent ("retried 3 times", "in batches of 100").
 Describe each failure target as intent: where the message goes. State no
-behaviour beyond an entry's Basis. Building the chain is rpcn-author's job.
+behaviour beyond an entry's Basis: one the design relies on that no Basis,
+`caches.md` entry or `fields` output settles is an open decision naming
+rpcn-explain (`questions.md`, "A component question nothing settles").
+Building the chain is rpcn-author's job.
 
 ## 1. DLQ for failed writes
 
@@ -133,8 +136,10 @@ behaviour beyond an entry's Basis. Building the chain is rpcn-author's job.
   `cache | memory | Keys dedupe has seen, kept <window>`. When the
   request names another cache that `list caches` lists, its entry in
   `caches.md` decides (with no entry, use it, writing the request's wish
-  as intent only, with no claim about how it behaves; for any cache but
-  `memory`, the request's window is intent only):
+  as intent only, with no claim about how it behaves, and write
+  `[blocking] Does <the cache> let dedupe drop a repeat? (ask
+  rpcn-explain).`, so the note is `draft`; for any cache
+  but `memory`, the request's window is intent only):
   - Under "Drops repeats", such as `redis` (`caches.md`,
     `dedupe-redis-drops-repeats`): it replaces `memory`.
   - Under "Drops repeats only with a caveat", such as `mongodb`

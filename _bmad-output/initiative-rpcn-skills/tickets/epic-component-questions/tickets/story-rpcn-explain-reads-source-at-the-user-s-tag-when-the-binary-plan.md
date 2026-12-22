@@ -3,7 +3,7 @@ title: "rpcn-explain reads source at the user's tag when the binary and facts do
 type: 'feature'
 ticket: '4'
 created: '2026-12-18'
-status: 'built'
+status: done
 baseline_revision: '62ef24d5e9f5508430e0f6556f3ea0ef15404697'
 route: 'full'
 route_source: 'auto'

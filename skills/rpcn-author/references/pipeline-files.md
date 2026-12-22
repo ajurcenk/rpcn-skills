@@ -20,7 +20,8 @@ cache_resources:
   list of `label` plus one component.
 - A `dedupe` cache the request names and `list caches` lists: its entry
   in `caches.md` decides (with no entry, use it as asked, with no claim
-  about how it behaves; for any cache but `memory`, the request's window
+  about how it behaves, and a `Not settled` line, as `questions.md` says;
+  for any cache but `memory`, the request's window
   is intent only).
   Under "Drops repeats" or "Drops repeats only with a caveat", use it,
   and say a caveat in the reply. Under "Lets every repeat through", such

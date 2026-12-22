@@ -42,5 +42,7 @@ Fill it this way:
 - `artifacts`: the report path and, when written or edited in this run
   (an `(applied by rpcn-test)` fix), the samples file and
   `<dir>/<name>_benthos_test.yaml`; or `[]`.
-- Questions go in `open_questions`, with a not-ready design note's reason
-  and the newer-binary warning (above), when given.
+- Questions go in `open_questions`, with a not-ready design note's reason,
+  each component behaviour nothing settles (`report-writing.md`: `Not
+  settled: <the question>. Ask rpcn-explain.`) and the newer-binary
+  warning (above), when given. A `Not settled` line never blocks.

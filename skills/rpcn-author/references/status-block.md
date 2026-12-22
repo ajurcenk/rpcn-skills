@@ -58,5 +58,7 @@ Fill it this way:
   writes only it). Never the test report, or a proposal being applied:
   rpcn-author doesn't edit them. A design note
   is listed only when Deviations rows were added to it.
-- Questions, each pick from `questions.md` (`Assumed: …`), and the
-  newer-binary warning (above), go in `open_questions`.
+- Questions, each pick from `questions.md` (`Assumed: …`), each
+  component behaviour nothing settles (`questions.md`: `Not settled: <the
+  question>. Ask rpcn-explain.`), and the newer-binary warning (above), go
+  in `open_questions`. A `Not settled` line never blocks.

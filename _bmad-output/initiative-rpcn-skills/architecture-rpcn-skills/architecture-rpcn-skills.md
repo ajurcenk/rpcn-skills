@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-21'
+updated: '2026-12-22'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -205,7 +205,7 @@ flowchart LR
 - **Rule:**
   - **When:** a skill runs headless when its prompt says it runs unattended, headless or non-interactively, or when `rpcn_check.py binary` reports `headless: true` (set by `RPCN_HEADLESS=1` or `EVAL_RPCN_HEADLESS=1`).
   - **Behaviour:** it never asks. Each gap becomes an entry in `open_questions`.
-  - **`blocked`:** if and only if a required check fails, or a required input is missing or not ready (AD-6).
+  - **`blocked`:** if and only if a required check fails, or a required input is missing or not ready (AD-6). An open component question the run depends on, which nothing it may use settles, counts as a missing required input: the run ends `blocked`, and its `[blocking]` decision names `rpcn-explain` (AD-16). This wins over a skill's own "never `blocked`" draft rule.
   - **`complete`:** otherwise, with any open questions listed.
   - **Ending:** exactly one fenced `json` block at the end:
     `{"status": "complete"|"blocked", "skill": "rpcn-<job>", "reason": str|null, "artifacts": [paths], "checks": {"lint": "pass"|"fail"|"skipped", "tests": "pass"|"fail"|"skipped"}, "open_questions": [str]}`

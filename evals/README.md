@@ -11,13 +11,13 @@ Skill tool was called for. Nothing else is graded.
 |---|---|---|---|
 | 12 positives | `rpcn-test__trigger_<slug>/` | `graders/fired.md` | `Skill` is called with `rpcn-test` |
 | 5 out-of-repo negatives | `rpcn-test__miss_<slug>/` | `graders/not-fired.md` (`min: 0`, `max: 0`, `arm: both`) | no `rpcn-*` skill is ever called |
-| 4 sibling negatives | `rpcn-test__miss_{write_new_pipeline,apply_report,design_note,change_pipeline}/` | `graders/not-fired.md` (same bounds) | `rpcn-test` is never called |
+| 5 sibling negatives | `rpcn-test__miss_{write_new_pipeline,apply_report,design_note,change_pipeline,component_question}/` | `graders/not-fired.md` (same bounds) | `rpcn-test` is never called |
 | 11 positives | `rpcn-author__trigger_<slug>/` | `graders/fired.md` | `Skill` is called with `rpcn-author` |
 | 3 out-of-repo negatives | `rpcn-author__miss_{deploy_k8s,kafka_connect,python_consumer}/` | `graders/not-fired.md` (same bounds) | no `rpcn-*` skill is ever called |
-| 4 sibling negatives | `rpcn-author__miss_{lint_pipeline,design_pipeline,describe_pipeline,test_pipeline}/` | `graders/not-fired.md` (same bounds) | `rpcn-author` is never called |
+| 5 sibling negatives | `rpcn-author__miss_{lint_pipeline,design_pipeline,describe_pipeline,test_pipeline,component_question}/` | `graders/not-fired.md` (same bounds) | `rpcn-author` is never called |
 | 7 positives | `rpcn-design__trigger_<slug>/` | `graders/fired.md` | `Skill` is called with `rpcn-design` |
 | 1 out-of-repo negative | `rpcn-design__miss_kafka_streams/` | `graders/not-fired.md` (same bounds) | no `rpcn-*` skill is ever called |
-| 5 sibling negatives | `rpcn-design__miss_{write_yaml,lint_pipeline,change_pipeline,apply_design_change,test_pipeline}/` | `graders/not-fired.md` (same bounds) | `rpcn-design` is never called |
+| 6 sibling negatives | `rpcn-design__miss_{write_yaml,lint_pipeline,change_pipeline,apply_design_change,test_pipeline,component_question}/` | `graders/not-fired.md` (same bounds) | `rpcn-design` is never called |
 | 3 positives | `rpcn-explain__trigger_{dedupe_cache,field_default,cache_restart}/` | `graders/fired.md` | `Skill` is called with `rpcn-explain` |
 | 4 sibling negatives | `rpcn-explain__miss_{design_pipeline,write_pipeline,lint_pipeline,binary_version}/` | `graders/not-fired.md` (same bounds) | `rpcn-explain` is never called |
 
@@ -40,7 +40,9 @@ There are two kinds of near-miss negative (decision 2026-11-06):
   (`rpcn-test`'s) for `rpcn-design`; and a design request
   (`rpcn-design`'s), a request for the pipeline YAML (`rpcn-author`'s),
   and a lint request or a question about the binary's version
-  (`rpcn-test`'s) for `rpcn-explain`. They assert only
+  (`rpcn-test`'s) for `rpcn-explain`; and, for each of `rpcn-design`,
+  `rpcn-author` and `rpcn-test`, a component question (`rpcn-explain`'s,
+  epic 9 story 7: `component_question`, worded differently per skill). They assert only
   that their own skill stayed silent (`input_match` on that skill's name). The
   sibling firing is the right answer, and the sibling's own positives cover it.
 

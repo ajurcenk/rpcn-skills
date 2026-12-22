@@ -3,7 +3,7 @@ title: "The redpanda cache's produce timing is a curated fact"
 type: 'feature'
 ticket: '6'
 created: '2026-12-22'
-status: 'built'
+status: done
 baseline_revision: '87b6faad0dcf3471619729160f043baddf03ccb0'
 route: 'oneshot'
 route_source: 'auto'

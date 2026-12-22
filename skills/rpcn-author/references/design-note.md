@@ -27,6 +27,9 @@ Read the note and check each item of the readiness list in
 ## 2. Build from the note
 
 The note decides the design; the request may add to it or override it.
+A behaviour the note states with an rpcn-explain label (such as
+`(rpcn-explain: source connect v4.123.0)`) is settled: build on it, and
+never re-ask it.
 
 - **Components:** every Components row goes into the pipeline. Its `kind`
   gives the Step 3 category, in the plural (`input` is `inputs`, `processor`

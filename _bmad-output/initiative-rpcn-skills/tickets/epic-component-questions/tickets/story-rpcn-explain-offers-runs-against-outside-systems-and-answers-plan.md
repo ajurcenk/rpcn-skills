@@ -3,7 +3,7 @@ title: 'rpcn-explain offers runs against outside systems and answers without net
 type: 'feature'
 ticket: '5'
 created: '2026-12-21'
-status: 'built'
+status: done
 baseline_revision: 'b0d6b797dd154e248a107254306180413d9b43fb'
 route: 'full'
 route_source: 'auto'
