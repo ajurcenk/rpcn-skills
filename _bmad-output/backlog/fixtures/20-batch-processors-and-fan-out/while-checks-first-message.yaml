@@ -1,0 +1,30 @@
+# `while` evaluates `check` on the first message of the batch only.
+# A batch of 3: message 0 has stop=yes, messages 1 and 2 have stop=no.
+# Per-message check: messages 1 and 2 would loop 3 times (max_loops).
+# Actual: the loop never runs for any message, so every line prints loops=0.
+# generate: count is the total number of messages, so count = batch_size gives one batch.
+input:
+  generate:
+    count: 3
+    batch_size: 3
+    interval: ""
+    mapping: 'root = {}'
+pipeline:
+  processors:
+    - mapping: |
+        meta stop = if batch_index() == 0 { "yes" } else { "no" }
+        meta loops = "0"
+        root = {"index": batch_index()}
+    - while:
+        check: '@stop != "yes"'
+        max_loops: 3
+        processors:
+          - mapping: |
+              meta loops = (@loops.number() + 1).string()
+              root = content()
+    - mapping: 'root = content().string() + " loops=" + @loops'
+output:
+  stdout:
+    codec: lines
+logger:
+  level: none

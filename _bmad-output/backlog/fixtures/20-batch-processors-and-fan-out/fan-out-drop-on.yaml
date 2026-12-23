@@ -1,0 +1,24 @@
+# The same fan_out with the failing output wrapped in drop_on (error: true): its failures
+# are dropped, every message is acked and the run ends. The third output's processors
+# delete every message; deleted messages are acked too.
+input:
+  generate:
+    count: 3
+    interval: ""
+    mapping: 'root = {"n": count("fan-out-drop-on")}'
+output:
+  broker:
+    pattern: fan_out
+    outputs:
+      - stdout:
+          codec: lines
+      - drop_on:
+          error: true
+          output:
+            reject: 'side output down'
+      - stdout:
+          codec: lines
+        processors:
+          - mapping: 'root = deleted()'
+logger:
+  level: none

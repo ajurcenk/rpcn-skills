@@ -1,0 +1,17 @@
+# A fan_out whose second output always fails: the broker retries it without end, so no
+# message is acked and the run never finishes (run it with a timeout; after SIGTERM the shutdown waits about 20s), although stdout
+# prints every message.
+input:
+  generate:
+    count: 3
+    interval: ""
+    mapping: 'root = {"n": count("fan-out-blocked")}'
+output:
+  broker:
+    pattern: fan_out
+    outputs:
+      - stdout:
+          codec: lines
+      - reject: 'side output down'
+logger:
+  level: none

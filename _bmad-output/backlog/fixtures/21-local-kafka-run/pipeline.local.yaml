@@ -1,0 +1,205 @@
+# LOCAL COPY of pipeline.yaml, made by hand the way story 21 would automate it. Changes:
+#   1. every sasl block removed; REDPANDA_BROKERS defaults to localhost:9092
+#   2. snowflake_streaming (inside the fallback) replaced by stdout
+#   3. topics and group renamed with an fx21- prefix, so only test topics are touched
+#   4. DEDUP_START_DELAY defaults to 3s (60s in pipeline.yaml); HTTP on 127.0.0.1:4230
+# Everything else, the dedup logic included, is unchanged.
+# A Kafka-to-warehouse pipeline + dedup by Kafka record key, with a local memory cache kept in
+# sync across nodes through a Redpanda topic. Fixed start delay + batched key publishing.
+# No external store.
+#
+#   t=0      dedup_reader: dedup topic (all partitions, from earliest) ─► memory
+#   t=0      start_delay: sleeps DEDUP_START_DELAY, then ends ─► the source input starts
+#   t=delay  events  ─►   dedupe (memory, local, atomic) ─► output fan_out_sequential
+#                                                                            ├─► Snowflake (unchanged fallback)
+#                                                                            └─► dedup topic (batched)
+#
+# - Lookups never leave the node: `dedupe` uses the in-memory cache `dedup_mem`.
+# - Every node reads ALL partitions of the dedup topic, with no consumer group, from the earliest
+#   offset, and loads every key into its memory cache. Keys from other nodes arrive within
+#   milliseconds to seconds; after a restart the replay rebuilds the cache.
+#
+# Start-up: the source is not connected (and does not join its consumer group) until
+# DEDUP_START_DELAY is over, so the reader can load the dedup topic first. Not exact: the delay must
+# be longer than the replay of the dedup topic, otherwise duplicates of keys not yet loaded can
+# pass. Measure the replay time with a full dedup window and set the delay 2-3 times higher.
+#
+# Publishing: new keys are published at the output by a `redpanda` output with batching and several
+# batches in flight, after Snowflake (`fan_out_sequential`).
+#   - consumers never wait for the dedup topic; one round trip carries up to DEDUP_PUBLISH_BATCH keys
+#   - other nodes learn a key after the batch is flushed (up to DEDUP_PUBLISH_PERIOD + one round trip)
+#   - fan_out_sequential: the key is published only after the main output has acknowledged the
+#     record, and the source offset is committed only after both. A crash between the two writes
+#     redelivers the record (a possible duplicate), never loses it. With a plain fan_out the key
+#     could be published while the main output is still failing; after a restart the redelivered
+#     record would then be dropped as a repeat: lost.
+#   - a failing dedup-topic write is retried; after DEDUP_PUBLISH_BLOCK of back pressure, or on an
+#     error, `drop_on` gives up on that key so Snowflake is not held up (the key is then known only
+#     to this node)
+#
+# Guarantees: exact within one node. Across nodes, best effort: a duplicate can pass if it reaches
+# another node before that node has read the key. With the source keyed by the dedup key, one key is
+# normally always on the same node, so this only occurs around rebalances.
+# Memory: every node holds every key of the dedup window.
+#
+# Dedup topic (create once; DEDUP_PARTITIONS must list all of its partitions).
+# retention.ms is the dedup window, here 24h:
+#   rpk topic create dedup-keys -p 3 \
+#     -c cleanup.policy=compact,delete -c retention.ms=86400000 -c segment.ms=600000
+# The SASL user needs read/write/describe on the topic.
+#
+# Optional env vars:
+#   DEDUP_TOPIC             default dedup-keys
+#   DEDUP_PARTITIONS        default 0-2   (all partitions of the dedup topic)
+#   DEDUP_WINDOW            default 24h   (keep equal to the topic's retention.ms)
+#   DEDUP_START_DELAY       default 60s   (longer than the dedup topic replay)
+#   DEDUP_PUBLISH_BATCH     default 1000  (keys per produce request)
+#   DEDUP_PUBLISH_PERIOD    default 50ms  (max wait before a partial batch is sent)
+#   DEDUP_PUBLISH_IN_FLIGHT default 4     (batches in flight)
+#   DEDUP_PUBLISH_BLOCK     default 30s   (max time a stuck dedup-topic write may hold up Snowflake)
+input:
+  broker:
+    inputs:
+      # 1. Fixed delay, then the original source plus the dedup step.
+      - sequence:
+          inputs:
+            # Runs once: waits DEDUP_START_DELAY, then ends, which starts the next input.
+            - label: "start_delay"
+              generate:
+                count: 1
+                interval: ""
+                mapping: 'root = ""'
+              processors:
+                - log:
+                    level: INFO
+                    message: 'SYNC: source starts in ${DEDUP_START_DELAY:3s}, loading the dedup cache meanwhile'
+                - sleep:
+                    duration: ${DEDUP_START_DELAY:3s}
+                - log:
+                    level: INFO
+                    message: 'SYNC: start delay over, starting the source'
+                - mapping: 'root = deleted()'
+
+            - broker:
+                copies: 4
+                inputs:
+                  - label: "redpanda_input"
+                    kafka_franz:
+                      seed_brokers:
+                        - "${REDPANDA_BROKERS:localhost:9092}"
+                      topics:
+                        - "${SOURCE_TOPIC:fx21-events}"
+                      consumer_group: "${CONSUMER_GROUP:fx21-group}"
+                      tls:
+                        enabled: false
+                      batching:
+                        count: 1000
+                        period: 1s
+                    processors:
+                      - label: "dedup"
+                        switch:
+                          # No Kafka key: cannot be deduplicated, passed through.
+                          - check: '@kafka_key.or("").string() == ""'
+                            processors:
+                              - log:
+                                  level: WARN
+                                  message: 'NO KEY: record has no Kafka key, not deduplicated (partition ${! @kafka_partition } offset ${! @kafka_offset })'
+                          # Local, atomic check-and-insert. Duplicates are dropped here.
+                          # New keys are published at the output (batched).
+                          - processors:
+                              - dedupe:
+                                  cache: dedup_mem
+                                  key: '${! @kafka_key }'
+                                  drop_on_err: false
+
+      # 2. The dedup topic reader: every partition, no consumer group, from the start.
+      - label: "dedup_reader"
+        kafka_franz:
+          seed_brokers:
+            - "${REDPANDA_BROKERS:localhost:9092}"
+          topics:
+            - "${DEDUP_TOPIC:fx21-dedup-keys}:${DEDUP_PARTITIONS:0-2}"
+          tls:
+            enabled: false
+          start_offset: earliest
+        processors:
+          # Load the key into the local memory cache, then drop the record (never reaches Snowflake).
+          - mapping: 'root = if @kafka_key.or("").string() == "" { deleted() } else { content() }'
+          - cache:
+              resource: dedup_mem
+              operator: set
+              key: '${! @kafka_key }'
+              value: '${! content() }'
+          - mapping: 'root = deleted()'
+
+cache_resources:
+  # Local dedup state of this node.
+  - label: dedup_mem
+    memory:
+      default_ttl: ${DEDUP_WINDOW:24h}
+      compaction_interval: 60s
+
+output:
+  switch:
+    cases:
+      # dedupe cache error: nack, so the record is redelivered and checked again.
+      - check: errored()
+        output:
+          reject: 'dedup check failed: ${! error() }'
+      # Unique and keyless records: Snowflake, then batched key publishing (in that order).
+      - output:
+          broker:
+            pattern: fan_out_sequential   # main output first, then the keys topic
+            outputs:
+              # The original output, unchanged.
+              - fallback:
+                - label: "snowflake_output"
+                  # LOCAL COPY: snowflake_streaming replaced by stdout.
+                  stdout:
+                    codec: lines
+
+                - label: "drop_on_error"
+                  drop: {}
+                  processors:
+                    - log:
+                        level: error
+                        message: 'Snowflake write failed: ${! @fallback_error }'
+                        fields_mapping: |
+                          root.topic = @kafka_topic
+                          root.partition = @kafka_partition
+                          root.offset = @kafka_offset
+                          root.payload = content().string()   # only if logging full payloads is acceptable
+
+              # Key publishing to the dedup topic. Each output gets its own copy of the record.
+              - label: "dedup_publish"
+                drop_on:
+                  error: true
+                  back_pressure: ${DEDUP_PUBLISH_BLOCK:30s}
+                  output:
+                    redpanda:
+                      seed_brokers:
+                        - "${REDPANDA_BROKERS:localhost:9092}"
+                      tls:
+                        enabled: false
+                      topic: "${DEDUP_TOPIC:fx21-dedup-keys}"
+                      key: '${! @kafka_key }'
+                      max_in_flight: ${DEDUP_PUBLISH_IN_FLIGHT:4}
+                      batching:
+                        count: ${DEDUP_PUBLISH_BATCH:1000}
+                        period: ${DEDUP_PUBLISH_PERIOD:50ms}
+                processors:
+                  # Keyless records are not published; the value is the time first seen.
+                  - mapping: 'root = if @kafka_key.or("").string() == "" { deleted() } else { now() }'
+
+metrics:
+  prometheus:
+    add_process_metrics: true
+  mapping: ""
+
+http:
+  enabled: true
+  address: 127.0.0.1:${HTTP_PORT:4230}
+  debug_endpoints: true
+
+logger:
+  level: info

@@ -1,0 +1,9 @@
+# Lint fails: a kafka_franz input with explicit partitions (topic:0-2) must have no consumer_group.
+# Remove consumer_group (and set start_offset) to read the partitions directly.
+input:
+  kafka_franz:
+    seed_brokers: [ "localhost:9092" ]
+    topics: [ "dedup-keys:0-2" ]
+    consumer_group: "dedup-reader"
+output:
+  drop: {}

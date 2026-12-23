@@ -1,0 +1,262 @@
+# CRASH TEST copy of ktable-markers-batched.yaml: the main output rejects every write.
+# Used by crash-test.sh. PATTERN=fan_out_sequential (default) or PATTERN=fan_out.
+# KTable-style dedup, MARKER start-up gate, keys published by a batched redpanda output in a fan_out_sequential, after the main output.
+# The production sink is replaced by stdout; no SASL/TLS; local broker.
+#
+#   events ─► [wait until cache is loaded] ─► dedupe (memory) ─► output fan_out_sequential
+#                                                                                 ├─► stdout
+#                                                                                 └─► dedup topic (batched)
+#   dedup-keys ─► reader (all partitions, from earliest) ─► memory
+#   start-up marker ─► one marker per partition of dedup-keys ─► reader counts them ─► READY
+#
+# Difference from ktable-markers.yaml: new keys are NOT published one by one in the input
+# (cache `set`, one round trip per key). They are published at the output by a `redpanda` output
+# with batching and several batches in flight, after the main output (`fan_out_sequential`).
+#   - consumers never wait for the dedup topic; one round trip carries up to DEDUP_PUBLISH_BATCH keys
+#   - other nodes learn a key after the batch is flushed (up to DEDUP_PUBLISH_PERIOD + one round trip)
+#   - fan_out_sequential: the key is published only after the main output has acknowledged the
+#     record, and the source offset is committed only after both. A crash between the two writes
+#     redelivers the record (a possible duplicate), never loses it. With a plain fan_out the key
+#     could be published while the main output is still failing; after a restart the redelivered
+#     record would then be dropped as a repeat: lost.
+#   - a failing dedup-topic write is retried; after DEDUP_PUBLISH_BLOCK of back pressure, or on an
+#     error, `drop_on` gives up on that key so the main output is not held up (the key is then
+#     known only to this node until it is seen again)
+#
+# Start-up barrier: as in ktable-markers.yaml (markers, then READY, then the source consumes).
+#
+# Setup (once):
+#   rpk topic create events -p 3
+#   rpk topic create dedup-keys -p 3 \
+#     -c cleanup.policy=compact,delete -c retention.ms=86400000 -c segment.ms=600000
+#
+# Run (a second instance in another terminal needs another HTTP port):
+#   rpk connect run ktable-markers-batched.yaml
+#   HTTP_PORT=4221 rpk connect run ktable-markers-batched.yaml
+#
+# Send test records (key, space, value):
+#   printf 'K-1 a\nK-2 c\nK-1 a-dup\n' | rpk topic produce events -f '%k %v\n'
+#   printf 'x\n' | rpk topic produce events -f '%v\n'        # no key
+#
+# DEDUP_PARTITIONS (range) and DEDUP_PARTITION_COUNT must both match the dedup topic.
+input:
+  broker:
+    inputs:
+      # 1. Source topic: wait for the cache, then dedup.
+      - label: "source"
+        kafka_franz:
+          seed_brokers: [ "${BROKERS:localhost:9092}" ]
+          topics: [ "${SOURCE_TOPIC:events}" ]
+          consumer_group: "${CONSUMER_GROUP:dedup-demo-batched}"
+          batching:
+            count: 1000
+            period: 1s
+        processors:
+          # Start-up barrier. `while` checks only the first message of the batch, so the lookup and
+          # the sleep run once per loop, not once per message. After READY: one memory lookup per batch.
+          - while:
+              check: '@sync_ready != "true"'
+              processors:
+                - branch:
+                    request_map: 'root = if batch_index() == 0 { "" } else { deleted() }'
+                    processors:
+                      - cache:
+                          resource: dedup_mem
+                          operator: get
+                          key: __sync_ready
+                      - catch:
+                          - mapping: 'root = "false"'
+                    result_map: 'meta sync_ready = content().string()'
+                - switch:
+                    - check: 'batch_index() == 0 && @sync_ready != "true"'
+                      processors:
+                        - mapping: |
+                            meta sync_loops = (@sync_loops.or("0").number() + 1).string()
+                            root = content()
+                        - switch:
+                            - check: '@sync_loops.number() % 10 == 1'
+                              processors:
+                                - log:
+                                    level: INFO
+                                    message: 'SYNC: source waiting for the dedup cache to load'
+                        - sleep:
+                            duration: 500ms
+          - mapping: |
+              meta sync_ready = deleted()
+              meta sync_loops = deleted()
+              root = content()
+
+          - switch:
+              # No Kafka key: cannot be deduplicated, passed through.
+              - check: '@kafka_key.or("").string() == ""'
+                processors:
+                  - log:
+                      level: WARN
+                      message: 'NO KEY: not deduplicated (partition ${! @kafka_partition } offset ${! @kafka_offset })'
+              - processors:
+                  # Local, atomic check-and-insert. Duplicates are dropped here (no log line).
+                  - dedupe:
+                      cache: dedup_mem
+                      key: '${! @kafka_key }'
+                      drop_on_err: false
+                  # New key (duplicates were dropped above). It is published at the output.
+                  - switch:
+                      - check: '!errored()'
+                        processors:
+                          - log:
+                              level: INFO
+                              message: 'UNIQUE: key=${! @kafka_key } (partition ${! @kafka_partition } offset ${! @kafka_offset })'
+
+      # 2. Dedup topic reader: every partition, no consumer group, from the start.
+      - label: "dedup_reader"
+        kafka_franz:
+          seed_brokers: [ "${BROKERS:localhost:9092}" ]
+          topics: [ "${DEDUP_TOPIC:dedup-keys}:${DEDUP_PARTITIONS:0-2}" ]
+          start_offset: earliest
+        processors:
+          # One record at a time, so the marker counter below is never read twice before a write.
+          - for_each:
+              - switch:
+                  - check: '@kafka_key.or("").string() == ""'
+                    processors:
+                      - mapping: 'root = deleted()'
+
+                  # Start-up marker: count it only if it belongs to this run.
+                  - check: '@kafka_key.string().has_prefix("__sync__")'
+                    processors:
+                      - branch:
+                          request_map: 'root = ""'
+                          processors:
+                            - cache:
+                                resource: dedup_mem
+                                operator: get
+                                key: __sync_run
+                            - catch:
+                                - mapping: 'root = ""'
+                          result_map: 'meta sync_run = content().string()'
+                      - switch:
+                          - check: '@kafka_key.string() == "__sync__" + @sync_run'
+                            processors:
+                              - branch:
+                                  request_map: 'root = ""'
+                                  processors:
+                                    - cache:
+                                        resource: dedup_mem
+                                        operator: get
+                                        key: __sync_count
+                                    - catch:
+                                        - mapping: 'root = "0"'
+                                  result_map: 'meta sync_count = (content().string().number() + 1).string()'
+                              - cache:
+                                  resource: dedup_mem
+                                  operator: set
+                                  key: __sync_count
+                                  value: '${! @sync_count }'
+                                  ttl: 87600h
+                              - switch:
+                                  - check: '@sync_count.number() >= ${DEDUP_PARTITION_COUNT:3}'
+                                    processors:
+                                      - cache:
+                                          resource: dedup_mem
+                                          operator: set
+                                          key: __sync_ready
+                                          value: "true"
+                                          ttl: 87600h
+                                      - log:
+                                          level: INFO
+                                          message: 'SYNC: dedup cache ready (this run''s marker seen in all ${! @sync_count } partitions)'
+                      - mapping: 'root = deleted()'
+
+                  # A dedup key: load it into the local cache.
+                  - processors:
+                      - cache:
+                          resource: dedup_mem
+                          operator: set
+                          key: '${! @kafka_key }'
+                          value: '${! content() }'
+          # The reader only loads the cache; nothing reaches the output.
+          - mapping: 'root = deleted()'
+
+      # 3. Start-up marker: runs once, then this input ends.
+      - label: "sync_marker"
+        generate:
+          count: 1
+          interval: ""
+          mapping: 'root = uuid_v4()'
+        processors:
+          # Remember this run's id before any marker is written, so the reader can recognise it.
+          - cache:
+              resource: dedup_mem
+              operator: set
+              key: __sync_run
+              value: '${! content() }'
+              ttl: 87600h
+          # One marker per dedup-topic partition.
+          - mapping: |
+              let run = content().string()
+              root = range(0, ${DEDUP_PARTITION_COUNT:3}).map_each(p -> {"p": p, "run": $run})
+          - unarchive:
+              format: json_array
+          - mapping: |
+              meta sync_marker = "true"
+              meta sync_partition = this.p.string()
+              meta sync_key = "__sync__" + this.run
+              root = this.run
+          - log:
+              level: INFO
+              message: 'SYNC: writing start-up marker to partition ${! @sync_partition } of the dedup topic'
+
+cache_resources:
+  # Local dedup state of this instance.
+  - label: dedup_mem
+    memory:
+      default_ttl: ${DEDUP_WINDOW:24h}
+      compaction_interval: 60s
+
+output:
+  switch:
+    cases:
+      # Start-up markers: written to an explicit partition of the dedup topic.
+      - check: '@sync_marker == "true"'
+        output:
+          redpanda:
+            seed_brokers: [ "${BROKERS:localhost:9092}" ]
+            topic: "${DEDUP_TOPIC:dedup-keys}"
+            key: '${! @sync_key }'
+            partitioner: manual
+            partition: '${! @sync_partition }'
+      # dedupe cache error: nack, so the record is redelivered and checked again.
+      - check: errored()
+        output:
+          reject: 'dedup check failed: ${! error() }'
+      # Unique and keyless records: main output, then batched key publishing (in that order).
+      - output:
+          broker:
+            pattern: ${PATTERN:fan_out_sequential}   # fan_out to see the loss
+            outputs:
+              # Main output DOWN: every write is rejected (stands in for a failing sink).
+              - reject: 'main output down'
+
+              # Key publishing. Each output gets its own copy of the record.
+              - drop_on:
+                  error: true
+                  back_pressure: ${DEDUP_PUBLISH_BLOCK:30s}
+                  output:
+                    redpanda:
+                      seed_brokers: [ "${BROKERS:localhost:9092}" ]
+                      topic: "${DEDUP_TOPIC:dedup-keys}"
+                      key: '${! @kafka_key }'
+                      max_in_flight: ${DEDUP_PUBLISH_IN_FLIGHT:4}
+                      batching:
+                        count: ${DEDUP_PUBLISH_BATCH:1000}
+                        period: ${DEDUP_PUBLISH_PERIOD:50ms}
+                processors:
+                  # Keyless records are not published; the value is the time first seen.
+                  - mapping: 'root = if @kafka_key.or("").string() == "" { deleted() } else { now() }'
+
+logger:
+  level: INFO
+  format: logfmt
+
+http:
+  address: 127.0.0.1:${HTTP_PORT:4224}

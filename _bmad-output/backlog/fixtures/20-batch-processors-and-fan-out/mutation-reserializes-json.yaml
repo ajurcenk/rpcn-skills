@@ -1,0 +1,22 @@
+# A mutation that only sets metadata still re-serializes a JSON payload:
+#   input  {"a": 1,  "b": [1, 2]}
+#   output {"a":1,"b":[1,2]}
+# A mapping with `root = content()` keeps the raw bytes (set RAW=true).
+input:
+  stdin:
+    codec: lines
+pipeline:
+  processors:
+    - switch:
+        - check: '${RAW:false}'
+          processors:
+            - mapping: |
+                meta seen = "yes"
+                root = content()
+        - processors:
+            - mutation: 'meta seen = "yes"'
+output:
+  stdout:
+    codec: lines
+logger:
+  level: none

@@ -1,0 +1,34 @@
+# One `redpanda` cache `get` per message, as a get-then-set dedup does.
+# Each get creates a client, lists end offsets, reads the key's partition and closes the client,
+# so every message opens and closes broker connections. Count them while it runs:
+#   watch -n1 "ss -tan state time-wait '( dport = :9092 )' | wc -l"
+# Setup: rpk topic create fx18-cache -p 3 -c cleanup.policy=compact
+# Cleanup: rpk topic delete fx18-cache
+input:
+  generate:
+    count: ${COUNT:20000}
+    interval: ""
+    mapping: 'root = "k-" + uuid_v4()'
+pipeline:
+  threads: ${THREADS:4}
+  processors:
+    - try:
+        - cache:
+            resource: lookup
+            operator: get
+            key: '${! content() }'
+    - catch:
+        - mapping: 'root = if error().contains("key does not exist") { "miss" } else { "error: " + error() }'
+    # Only errors other than "not found" are printed, such as "cannot assign requested address".
+    - mapping: 'root = if content().string() == "miss" { deleted() } else { content() }'
+cache_resources:
+  - label: lookup
+    redpanda:
+      seed_brokers: [ "${BROKERS:localhost:9092}" ]
+      topic: fx18-cache
+      allow_auto_topic_creation: false
+output:
+  stdout:
+    codec: lines
+logger:
+  level: WARN

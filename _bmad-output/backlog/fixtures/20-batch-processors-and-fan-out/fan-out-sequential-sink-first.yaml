@@ -1,0 +1,23 @@
+# Publish a key only after the sink has taken the record.
+# Outputs: 1. the sink (here a reject: the sink is down), 2. the keys topic (here stdout, marked KEY).
+#   PATTERN=fan_out (default):    KEY lines print although the sink never took a record:
+#                                 the key is recorded for a record the sink doesn't have.
+#   PATTERN=fan_out_sequential:   nothing prints: the keys output gets a record only once the
+#                                 sink has acknowledged it.
+# Neither run ends (the sink is retried); run each with a timeout.
+input:
+  generate:
+    count: 3
+    interval: ""
+    mapping: 'root = {"n": count("fan-out-seq")}'
+output:
+  broker:
+    pattern: ${PATTERN:fan_out}
+    outputs:
+      - reject: 'sink down'
+      - stdout:
+          codec: lines
+        processors:
+          - mapping: 'root = "KEY " + content().string()'
+logger:
+  level: none

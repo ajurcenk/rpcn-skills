@@ -1,0 +1,23 @@
+# `sleep` sleeps once per message of the batch.
+# A batch of 5 with a 200ms sleep: about 1s with GUARD=false (default),
+# about 0.2s with GUARD=true, where only batch_index() == 0 sleeps.
+# generate: count is the total number of messages, so count = batch_size gives one batch.
+input:
+  generate:
+    count: 5
+    batch_size: 5
+    interval: ""
+    mapping: 'root = {}'
+pipeline:
+  processors:
+    - switch:
+        - check: '!${GUARD:false} || batch_index() == 0'
+          processors:
+            - sleep:
+                duration: 200ms
+    - mapping: 'root = {"index": batch_index()}'
+output:
+  stdout:
+    codec: lines
+logger:
+  level: none
