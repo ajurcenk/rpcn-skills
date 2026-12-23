@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-22'
+updated: '2026-12-23'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -263,7 +263,7 @@ flowchart LR
 ### AD-13 — Evals
 
 - **Binds:** R8, R12, R15, R17, R20
-- **Prevents:** one skill measured by different rules than another, and an accuracy gate that the tool cannot actually enforce
+- **Prevents:** one skill measured by different rules than another, an accuracy gate that the tool cannot actually enforce, and a scoped record that claims a skill it never fully re-proved
 - **Rule:**
   - **Trigger evals** stay in this repo. Cases use `claude plugin eval` (Claude Code ≥ 2.1.269): `evals/<skill>__<case>/` with `prompt.md` and `graders/`.
   - **Trigger cases** run with `--ablation none`, so `tool_used` graders count toward the score:
@@ -300,27 +300,49 @@ flowchart LR
   - **Repetition:** each trigger case and each scenario runs at least 2 times (3 until the user's decision of 2026-11-21, recorded in the initiative's Notes).
   - **Env vars:** native cases use only `EVAL_`-prefixed env vars.
   - **Gate:** trigger accuracy is at least 90%, out-of-scope negatives trigger no skill, and every scenario's produced files lint clean and match `expect.toml`.
+  - **Records:** one file per run in `evals/results/`, at schema 2, its name carrying the date, the first 12 characters of the whole skills hash, and the mode (`full`, `scoped` or `retry`). It holds:
+    - the whole skills hash;
+    - a hash per skill: the same files and exclusions as the whole hash, limited to `skills/<skill>/`, with repo-relative paths (one shared function in `tools/eval_record.py`);
+    - a descriptions hash: every skill's frontmatter `name` and `description`, parsed as `validate_skills.py` parses them, in name order;
+    - the test project's HEAD, and the hashes of its runner files (`run_scenarios.py`, `arms.toml`) and of `tools/rpcn_versions.txt`;
+    - for each scenario: its `install` list, the hash of each skill it installs, the hash of its folder, and its result;
+    - the skills it covers, each at its hash.
+  - **Valid pass:** a scenario's pass stays valid while all of these are unchanged: the hash of every skill in its `install` list, its folder, the runner files and the pins.
+  - **Coverage:** a record covers a skill when every gated scenario that installs it has a valid pass, counting the runs it made and the passes it carried.
+    - Scenarios with `gate = false` don't count.
+    - `compare` scenarios (the R20 benchmark, run only with `--with-compare`) are outside coverage.
+    - A file directly under `skills/` belongs to no skill, and fails the eval-record check.
+    - A schema-1 record covers every skill only when its whole skills hash equals the current one.
+  - **What a record runs:**
+    - **The trigger suite, every time**, because routing depends on every description.
+    - **Every gated scenario with no valid pass:** new, changed, or installing a skill that changed. So a chain or `npx_*` scenario runs when any skill it installs changed. It carries every valid pass.
+    - **`--full`** runs every scenario. It does not imply `--with-compare`.
+    - **`--retry`** also re-runs the scenarios that failed.
+    - **Scoped and retry records** never count as `full`.
+
+    `run_evals.py` refuses to start while `sync_shared` reports drift (AD-2). AD-2 copies the shared files into each skill folder, so a change to a shared file changes the hash of every skill that carries it, and those skills run. AD-12 stamps and pin rolls change every skill's hash, so each needs a full run.
 
 ### AD-14 — CI and release
 
 - **Binds:** R11, R12, R18
-- **Prevents:** a merge that skips a check, and a release without fresh references
+- **Prevents:** a merge that skips a check, a skill merged with no passing record for its own content, and a release without fresh references or proven only by scoped records
 - **Rule:**
   - **On every pull request:**
     - `validate_skills.py`, owned by epic 1; epic 4 adds its deprecated scan and version checks. It covers names, descriptions, size, file references, the clash list, retired names, stamps and the deprecated scan.
     - the `sync_shared` drift check
     - the `rpcn_check` unit tests on every AD-5 version
-    - the eval-record check: the change carries a passing result file from `tools/run_evals.py` for its current commit's skill content
-  - **Evals run locally, not in CI.** One command, `uv run tools/run_evals.py`, runs the trigger evals and the `rpcn-test-skills` scenarios with the developer's logged-in Claude Code. It writes `evals/results/<date>-<skills-hash>.json`, which is committed with the change. CI holds no Claude credentials. [ADOPTED]
+    - the eval-record check (`tools/eval_record_check.py`). It reads only the committed records, because CI never has the test project, and it trusts each record's coverage list. It passes when one committed passing record (AD-13 Coverage) covers every skill at its current hash, and its descriptions hash equals the current one.
+  - **Evals run locally, not in CI.** One command, `uv run tools/run_evals.py`, runs the trigger evals and the `rpcn-test-skills` scenarios with the developer's logged-in Claude Code. It writes a record in `evals/results/` (AD-13 Records), which is committed with the change. CI holds no Claude credentials. [ADOPTED]
   - **CI environment:** GitHub Actions on the repo, with uv from `astral-sh/setup-uv`. `tools/fetch_rpcn.py` downloads each version in `tools/rpcn_versions.txt` as a release binary, checks it against the published `.sha256`, and unpacks it into `.cache/rpcn/<v>/`. The folder is cached by the versions file. The `rpcn_check` tests run against those binaries through `RPCN_TEST_BINARIES`. CI installs no `rpk` and runs no evals (see Evals, above). [ADOPTED]
   - **Weekly job:** it detects a new RPCN release, runs `gen_refs`, rolls the newest pin, and opens a PR within one week.
-  - **Release** runs only from a green `main` (AD-12).
+  - **Release** runs only from a green `main` (AD-12), with a passing `mode: full` record for the whole skills hash (`tools/release.py`). Scoped and retry records never satisfy a release.
+  - **Epic close:** from epic 10 on, an epic closes with a passing full record at its closing commit. This is a process rule in the PO's closure check; CI does not enforce it.
 
 ```mermaid
 flowchart LR
-  PR[Pull request] --> V[validate_skills] --> D[sync_shared drift] --> U[rpcn_check tests x versions] --> E[eval-record check] --> M[merge to main]
+  PR[Pull request] --> V[validate_skills] --> D[sync_shared drift] --> U[rpcn_check tests x versions] --> E[eval-record check: one record covers every skill] --> M[merge to main]
   R[New RPCN release] --> G[weekly job: gen_refs + pin roll PR] --> PR
-  M --> REL[stamp commit + tag]
+  M --> REL[stamp commit + tag, full record]
 ```
 
 ### AD-15 — Content sources
