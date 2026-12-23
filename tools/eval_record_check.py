@@ -1,21 +1,34 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = []
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
-"""Fail unless a passing eval record exists for the current skill content (R12, AD-14).
+"""Fail unless one passing eval record covers the current skill content (R12, AD-14).
 
-Computes the skills hash (see tools/eval_record.py) and looks for any
-`evals/results/*-<hash12>.json` whose `skills_hash` equals the full hash and
-whose `passed` is true. Runs in CI; it never runs an eval itself.
+Computes the whole skills hash, each skill's hash and the descriptions hash
+(see tools/eval_record.py), and looks among the records named for the whole
+hash's 12-character prefix (`evals/results/<date>-<hash12>.json` or
+`<date>-<hash12>-<mode>.json`; never a `.failed-` one) for one whose
+`skills_hash` equals the full hash and whose `passed` is true, and that:
+
+  - is schema 2, lists every current skill in `covers` at its current hash,
+    and has the current `descriptions_hash`; or
+  - is schema 1, which counts by that whole-hash match alone.
+
+It trusts each record's coverage list: CI has no test project. A file
+directly under `skills/` (in no skill folder) fails the check. Runs in CI; it
+never runs an eval itself.
 
 Prints one JSON object:
-  {"ok": bool, "skills_hash": str, "record": <path>|null, "reason": str}
+  {"ok": bool, "skills_hash": str, "record": <path>|null, "uncovered": [str],
+   "reason": str}
 
 Exit codes:
-  0  a passing record was found
-  1  none was found: run `uv run tools/run_evals.py`, then commit the record
-  2  a record with this hash prefix is malformed (not JSON, or schema is not 1),
-     or the skills hash cannot be computed (git fails inside the checkout)
+  0  a covering record was found
+  1  none was found (the reason names each uncovered skill), or a file sits
+     directly under skills/: run `uv run tools/run_evals.py`, then commit the record
+  2  a record with this hash prefix is malformed (not JSON, or schema is not
+     1 or 2, or a schema-2 field is missing), or the skills hash cannot be
+     computed (git fails inside the checkout)
 
 Run: uv run tools/eval_record_check.py [--root <dir>]
 """
@@ -34,25 +47,38 @@ FIX = "run `uv run tools/run_evals.py`, then commit the record it writes to eval
 
 def check(root: Path) -> tuple[int, dict]:
     try:
-        full = eval_record.skills_hash(root)
+        files = eval_record.skill_files(root)
+        full = eval_record.skills_hash(root, files)
+        hashes = eval_record.skill_hashes(root, files)
+        desc = eval_record.descriptions_hash(root, files)
     except eval_record.HashError as exc:
-        return 2, {"ok": False, "skills_hash": None, "record": None,
+        return 2, {"ok": False, "skills_hash": None, "record": None, "uncovered": [],
                    "reason": f"cannot compute the skills hash: {exc}"}
-    out = {"ok": False, "skills_hash": full, "record": None, "reason": ""}
+    out = {"ok": False, "skills_hash": full, "record": None, "uncovered": [], "reason": ""}
+    stray = eval_record.stray_skill_files(root, files)
+    if stray:
+        out["reason"] = (f"file(s) directly under skills/, in no skill folder: {', '.join(stray)}; "
+                         "move each into a skill folder or remove it")
+        return 1, out
     try:
-        found = eval_record.find_passing(root, full)
+        found, gaps = eval_record.find_covering(root, full, hashes, desc)
     except eval_record.RecordError as exc:
         out["reason"] = f"malformed record: {exc}"
         return 2, out
     if found is None:
+        out["uncovered"] = gaps
+        passing = eval_record.find_passing(root, full)
         candidates = eval_record.candidate_records(root, full)
-        what = ("no passing record" if candidates else "no record") + \
-            f" for skills hash {full[:eval_record.PREFIX_LEN]}"
-        out["reason"] = f"{what}; {FIX}"
+        what = ("no record" if not candidates else "no passing record" if passing is None
+                else f"the passing record {passing.relative_to(root).as_posix()} does not cover every skill")
+        out["reason"] = (f"{what} for skills hash {full[:eval_record.PREFIX_LEN]}; "
+                         f"uncovered: {', '.join(gaps) or 'none'}; {FIX}")
         return 1, out
     out["ok"] = True
     out["record"] = found.relative_to(root).as_posix()
-    out["reason"] = "passing record matches the current skills"
+    schema = eval_record.load_record(found).get("schema")
+    out["reason"] = ("passing record covers every skill at its current hash" if schema == 2
+                     else "passing schema-1 record matches the whole skills hash")
     return 0, out
 
 

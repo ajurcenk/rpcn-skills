@@ -16,15 +16,16 @@ are the evaluated bytes (decision 2026-12-04):
       runs tools/sync_shared.py (the skills' rpcn_check.py copies) and the
       validator (tools/validate_skills.py). It commits nothing. A failing
       sync or validator puts back every file it wrote (exit 1). Its last
-      line tells the maintainer to run `uv run tools/run_evals.py`.
+      line tells the maintainer to run `uv run tools/run_evals.py --full`.
 
   tag <version>
       Re-checks the preconditions. The tree's changes must be exactly what
       `prepare <version>` writes (each file compared with prepare's output
       from HEAD) plus one passing record under evals/results/ for the current
       skills hash; any other changed file is refused and named. That record
-      must be a full one (`mode` "full" or absent): when only a `mode: retry`
-      record (run_evals.py --retry) passes, it is refused. Then commits
+      must be a full one, of either schema (`mode` "full", or absent on a
+      schema-1 record): when only a scoped record (`mode: scoped`, or a
+      schema-1 `mode: retry`) passes, it is refused. Then commits
       them as one stamp commit and tags it `v<version>` (annotated). When
       tagging fails the commit stays, and the message says how to tag by hand.
 
@@ -394,14 +395,15 @@ def prepare(root: Path, version: str, runner: Runner, result: dict,
     result["ok"] = True
     result["message"] = (
         f"prepared {version}: {len(result['files'])} files stamped, the validator passes, nothing committed. "
-        f"Next: run `uv run tools/run_evals.py`, then `uv run tools/release.py tag {version}`."
+        f"Next: run `uv run tools/run_evals.py --full`, then `uv run tools/release.py tag {version}`."
     )
     return 0
 
 
 def find_passing_full(root: Path, full_hash: str) -> Path | None:
-    """The newest passing full record (`mode` "full" or absent, not "retry")
-    for exactly this hash, or None; RecordError when a candidate is malformed."""
+    """The newest passing full record (`mode` "full", or absent on schema 1;
+    never "scoped" or "retry") for exactly this hash, or None; RecordError
+    when a candidate is malformed."""
     found = None
     for path in eval_record.candidate_records(root, full_hash):
         data = eval_record.load_record(path)
@@ -440,15 +442,16 @@ def tag(root: Path, version: str, runner: Runner, result: dict,
     found = passing.relative_to(root).as_posix() if passing else None
     record = passing_full.relative_to(root).as_posix() if passing_full else None
     if passing is not None and passing_full is None:
-        # Only a retry passes: it carries runs over from an earlier run; a release proves every run anew.
-        problems.append(f"the passing record {found} for skills hash {full[:12]} is a retry (mode: retry); "
-                        "a release needs a full record: run `uv run tools/run_evals.py` without --retry")
+        # Only a scoped or retry record passes: it carries passes over; a release proves every run anew.
+        mode = eval_record.load_record(passing).get("mode")
+        problems.append(f"the passing record {found} for skills hash {full[:12]} is a {mode} record (mode: {mode}); "
+                        "a release needs a full record: run `uv run tools/run_evals.py --full`")
         record = None
     elif record is None or record not in changed:
         problems.append(f"no new passing record under {RESULTS_REL} for skills hash {full[:12]} ({full}); "
-                        "run `uv run tools/run_evals.py`")
+                        "run `uv run tools/run_evals.py --full`")
         record = None
-    # the record in use, or the refused retry record (already named above)
+    # the record in use, or the refused scoped record (already named above)
     named = record or (found if passing_full is None else None)
     extra = sorted(changed - set(expected) - ({named} if named else set()))
     if extra:

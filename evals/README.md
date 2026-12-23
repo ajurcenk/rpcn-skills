@@ -101,8 +101,9 @@ uv run tools/eval_gate.py <out>.json
 - `--runs 2` is the AD-13 minimum (decision 2026-11-21; it was 3).
 - `claude plugin eval` also writes `evals/results/<timestamp>/`. Those
   timestamped folders are gitignored (`evals/results/*/`); the eval-record
-  files `evals/results/<date>-<skills-hash>.json` (AD-14) are not, because
-  they are committed with the change.
+  files `evals/results/<date>-<skills-hash12>-<mode>.json` (AD-13, AD-14;
+  `<date>-<skills-hash12>.json` on older records) are not, because they are
+  committed with the change.
 
 To try a single case, add `--case 'rpcn-test__trigger_lint_pipeline' --runs 1`.
 The gate rejects such a file (exit 2), because it needs the full suite.
@@ -110,13 +111,18 @@ The gate rejects such a file (exit 2), because it needs the full suite.
 ## Recording a run
 
 Every change that affects a skill (anything under `skills/`) carries an eval
-record (R12, AD-14). CI does not run evals; it only checks that a passing
-record exists for the exact skill content.
+record (R12, AD-14). CI does not run evals; it only checks that one passing
+record covers every skill at its current content.
 
 ```
 uv run tools/run_evals.py [--test-project ../rpcn-test-skills] [--runs 2] [--with-compare]
-                          [--concurrency 4] [--jobs 4] [--resume | --retry]
+                          [--concurrency 4] [--jobs 4] [--resume | --full | --retry] [--plan]
 ```
+
+Before any paid step it refuses (exit 2, naming the problem) when a file
+sits directly under `skills/` (in no skill folder), when `sync_shared
+--check` reports drift (run `uv run tools/sync_shared.py`), or when a
+scenario's `expect.toml` has no `install` list.
 
 It runs, in order: the `rpcn-test-skills` runner's own unit tests
 (`uv run tests/test_run_scenarios.py` in the test project, free; a failure is
@@ -143,11 +149,15 @@ position (next to a kind word, or beside a kind cell in a table) is invented; no
 ties go to the blind judge's rank, then cost (the test project's README has the
 details). The record's `compare` maps each comparison scenario to its winner.
 A passing run writes
-`evals/results/<YYYY-MM-DD>-<skills-hash12>.json`. A failing run still writes
-its record, as `<YYYY-MM-DD>-<skills-hash12>.failed-<HHMMSS>.json`: the check
-ignores that name, so a failed re-run never replaces a passing record. `passed`
-is true only when the gate is ok, every gated scenario passed and `run_scenarios.py`
-exited 0 with no crashed comparison arm. A record ignores ungated rows: a
+`evals/results/<YYYY-MM-DD>-<skills-hash12>-<mode>.json` (`mode` is `full`
+or `scoped`, below), so a scoped and a full record of the same day and hash
+never overwrite each other; records from before story 14 keep their
+`<YYYY-MM-DD>-<skills-hash12>.json` name and are still read. A failing run
+still writes its record, as `<YYYY-MM-DD>-<skills-hash12>-<mode>.failed-<HHMMSS>.json`:
+the check ignores that name, so a failed re-run never replaces a passing
+record. `passed` is true only when the gate is ok, the record covers every
+skill (below), every gated scenario row passed and `run_scenarios.py` (when
+anything ran) exited 0 with no crashed comparison arm. A record ignores ungated rows: a
 scenario with `gate = false` (such as `rpcn-explain__reworded_kafka_cache`, a
 measured case) is run and recorded with `"gate": false` on its row, but it
 never fails a record and never passes one that would fail. Exit 0 passed, 1 not passed, 2 setup
@@ -157,6 +167,72 @@ scenario runs.
 A record can pass only with `--runs` 2 or more, because the gate requires 2
 runs per trigger case. `--runs 1` is a smoke run that never passes.
 
+**What a record runs (scoped by default).** A full run costs about $76 to
+$100, and a fix to one or two skills used to re-run every scenario (epic 9:
+$197.21 for two such fixes). So by default a run (AD-13 Valid pass, What a
+record runs):
+
+- runs **the whole trigger suite, every time**, because routing depends on
+  every description;
+- runs **every gated scenario with no valid pass**. A scenario's pass is
+  valid while all of these are unchanged: the hash of each skill in its
+  `expect.toml` `install` list, the hash of its folder in the test project
+  (its git-trackable files, as the skills hash, with untracked ones counted),
+  the runner hash (`run_scenarios.py` and `arms.toml`), the pins hash
+  (`tools/rpcn_versions.txt`) and `--runs`. So a new or changed scenario
+  runs, and so does every scenario that installs a changed skill: a chain or
+  an `npx_*` scenario runs when any skill it installs changed. A failed
+  scenario has no valid pass, so it re-runs. A change to the runner, the pins
+  or `--runs` makes no pass valid. A Claude Code version change does not
+  invalidate a pass (the full records at an epic's close and a release
+  refresh them);
+- runs every ungated scenario (`gate = false`) and, with `--with-compare`,
+  every comparison scenario, every time;
+- **carries** every other scenario's valid pass from any record in
+  `evals/results/` (the local, gitignored `*.failed-*.json` ones included;
+  schema-1 records hold no per-scenario hashes, so they carry nothing). A
+  carried row has `carried_from`, the record it first ran in.
+
+A shared file (AD-2) is copied into every skill that lists it, so a change to
+it changes each of those skills' hashes and their scenarios run; a stamp or a
+pin roll changes every skill, so it needs a full run. The record says
+`"mode": "full"` when nothing was carried, else `"scoped"`, so the first run
+after story 14 is full with no flag.
+
+- `--full` runs every scenario and carries nothing (`mode: full`). It does
+  not imply `--with-compare`. Use it for a release and an epic's close.
+- `--plan` prints the trigger suite, the scenarios a run would run (each with
+  its reason), the passes it would carry (each with its source record) and
+  the estimated scenario runs. It refuses as a run would, starts no session
+  and writes no state. Run it before a paid record to see what it will cost.
+- `--retry` is an alias of the default run, kept for habit.
+
+**Coverage.** A record covers a skill when every gated, non-comparison
+scenario that installs it has a valid pass in the record, run now or
+carried. Ungated and comparison scenarios never count. A skill no gated
+scenario installs is covered vacuously (the trigger gate's expected case list
+still checks it). A record passes only when it covers every skill.
+
+**Record shape (schema 2).** Besides `date`, `git_head`, `dirty`,
+`plugin_version`, `claude_version`, `trigger`, `compare`, `passed` and
+`cost_usd` (what this run cost; carried rows add nothing), a record holds
+`mode`; the whole `skills_hash`, `skill_hashes` (one per skill: the same
+formula and exclusions, limited to `skills/<skill>/`, with repo-relative
+paths) and `descriptions_hash` (every skill's frontmatter `name` and
+`description`, parsed as `validate_skills.py` does, in name order); the test
+project's HEAD and `test_project_dirty`; `runner_hash`, `runner_files` and
+`pins_hash`; `runs`; `ran` (each scenario run, with its reason); `covers`
+(each covered skill at its hash) and `uncovered`. Each `scenarios` row holds
+`name`, `result`, `runs`, `passed` (and `"gate": false` when ungated),
+`install`, `skill_hashes` (of the skills it installs), `folder_hash` and,
+when carried, `carried_from`:
+
+```json
+{"name": "rpcn-test__lint_broken", "result": "PASS", "runs": 2, "passed": 2,
+ "install": ["rpcn-test"], "skill_hashes": {"rpcn-test": "…"}, "folder_hash": "…",
+ "carried_from": "evals/results/2026-12-24-abc123def456-full.json"}
+```
+
 **Resume.** A record takes 45 to 100 minutes and about $76, so an interrupted
 one (Ctrl-C, a dead session) need not start again from the first case:
 `uv run tools/run_evals.py --resume` (with the same flags) continues the last
@@ -164,15 +240,16 @@ run for the current skills hash. Every run keeps its state in
 `evals/results/.resume/<skills-hash12>/` (gitignored, never committed):
 `state.json`, written atomically, and the trigger JSON. These folders
 accumulate (one per skills hash ever run, about 10 MB for 18 today) and
-nothing deletes them. One is safe to delete by hand once no `--resume` or
-`--retry` will use it. `--resume` and `--retry` read only the current skills
-hash's folder (the first 12 characters of the `skills_hash` that
-`uv run tools/eval_record_check.py` prints), its `retry-<stamp>/` copies
-included, so any other folder may go. Keep the current one while its record
+nothing deletes them. One is safe to delete by hand once no `--resume` will
+use it. `--resume` reads only the current skills hash's folder (the first 12
+characters of the `skills_hash` that `uv run tools/eval_record_check.py`
+prints), so any other folder may go (the `retry-<stamp>/` copies that the
+old `--retry` left are no longer read). Keep the current one while its record
 is unfinished or failed. A hash comes back when `skills/` is reverted to
 earlier content, so an old folder you delete can't be retried again. A resume reuses only
 work that is provably the same, and keeps it whether it passed or failed, so it
-never retries a failure away:
+never retries a failure away. It keeps the plan the run saved in its state
+(the scenarios to run and the carried rows), and plans nothing anew:
 
 - each trigger case with `--runs` complete runs (each with its grader
   results) in the saved trigger JSON. Only the other cases run, one
@@ -194,58 +271,13 @@ folder) differ from the saved state; when there is no state for this hash
 ("nothing to resume"); or when the earlier `results.json` is unreadable. It
 never silently starts over: run without `--resume` for that, which overwrites
 the state. A resumed record has a `resumed` object (`state_dir`, `runs_dir`
-relative to the test project, `trigger_cases` and `scenario_runs` reused); `schema` stays 1 and
+relative to the test project, `trigger_cases` and `scenario_runs` reused), and
 `eval_record_check.py` takes it like any other record.
 
-**Retry.** A record passes only when every gated scenario passes 2/2, so one
-failed run (often a wording check, fixed in the test project afterwards) used
-to mean a full re-run, about $85. `uv run tools/run_evals.py --retry` (with
-the same flags) instead takes the last run for the current skills hash, its
-test-project HEAD and its complete runs folder, and re-runs only:
-
-- every gated scenario with a failed run (`failed`; an ungated one, `gate =
-  false`, re-runs only when changed or new), every scenario whose
-  `scenarios/<name>/` folder changed since that HEAD (`git diff --name-only
-  <old head> HEAD -- scenarios/`, or any untracked file in it: `changed`),
-  every comparison scenario, whole (`comparison`: the runner may re-run a
-  finished one anyway), and every scenario that run did not have (`new`). A
-  scenario since removed is dropped.
-- every trigger case with a failed or unfinished run (`failed`), whose
-  `evals/<case>/` files changed (`changed`), or that is new (`new`), one
-  `claude plugin eval --case <name>` each.
-
-Everything else is carried over: the earlier `results.json`, without the
-scenarios to re-run, goes to `evals/results/.resume/<skills-hash12>/retry-<stamp>/`
-(with the `state.json` and trigger JSON it carries from) and is handed to
-`run_scenarios.py --resume`, and the carried trigger cases are merged with
-the re-run ones. A failed run of a gated scenario is never carried, and no runs folder or state is
-deleted. It refuses with exit 2, naming each reason and ending "run a full
-record", when there is no earlier run for this skills hash ("no earlier run to
-retry"); when a passing record already exists for this skills hash (nothing
-to retry, and a retry's record would take its file name); when the full
-skills hash, `--runs`, `--with-compare`, the `claude --version` or
-`tools/rpcn_versions.txt` differ from that run; when the test project's
-`run_scenarios.py` or `arms.toml` changed since its HEAD; when the test
-project has tracked changes now, or had them in that run (untracked files are
-ignored); when the earlier `results.json` is missing or incomplete (finish an
-interrupted run with `--resume` first); or when the saved trigger JSON is
-missing or unreadable (an incomplete trigger case in it just re-runs). An
-interrupted retry continues with `--resume` and still writes a retry record;
-or a later `--retry` falls back to the state it started from, saved in the
-newest `retry-<stamp>/`.
-
-A retried record says `"mode": "retry"` (every other record says `"full"`)
-and has `retried_from`: the earlier record's file, its runs folder (relative
-to the test project), its test-project HEAD, the carried and re-run scenarios
-(each re-run one with its reason), the dropped scenarios, and the carried and
-re-run trigger cases. `cost_usd` stays the total of every run the record
-counts, carried ones included; `retry_cost_usd` is what the retry itself cost.
-`eval_record_check.py` (CI) accepts a retried record like any other, but
-`tools/release.py tag` needs a passing full record for the skills hash (a
-record without `mode` counts as full) and refuses when only a retry passes:
-**a release needs a full record**. Use
-`--retry` while iterating on a story; the full run, with no flag, stays the
-default and is what a release and an epic's close use.
+**Retry (before story 14).** `--retry` used to re-run only the failed
+scenarios of a finished run for the same skills hash, and refused on any
+change under `skills/`. Its records say `"mode": "retry"` (schema 1); they
+still count for CI by whole-hash match, and never satisfy a release.
 
 **Run time and parallelism.** One session at a time, a full default run
 took about 58 minutes (story 2.8: 954 s for the trigger gate's 90 sessions,
@@ -263,8 +295,14 @@ starts. Every session shares one Claude account rate limit, so a higher value
 can hit it; `--concurrency 1 --jobs 1` is the old sequential run.
 
 - **Commit the record** with the change. CI's step `Eval record matches the
-  skills (R12)` runs `uv run tools/eval_record_check.py` and fails unless a
-  record with the current skills hash and `passed: true` is committed.
+  skills (R12)` runs `uv run tools/eval_record_check.py` (no test project, no
+  network: it trusts each record's coverage list). It passes when one
+  committed record has the current whole skills hash and `passed: true`, and
+  either is schema 2, lists every current skill in `covers` at its current
+  hash and has the current `descriptions_hash`, or is schema 1 (which counts
+  by the whole-hash match alone). Otherwise it exits 1, naming each uncovered
+  skill. A file directly under `skills/` fails it too, naming the file. A
+  scoped record is enough for CI.
 - **The skills hash** is the sha256 over every git-trackable file under
   `skills/` (path, NUL, file sha256, newline, in path order; no
   `__pycache__/`, nothing gitignored). Edits to `evals/`, `tools/` or docs
@@ -387,9 +425,11 @@ equals `origin/main` after a fetch, the newest `ci.yml` run on `main` is for
    `tools/shared/rpcn_check/rpcn_check.py`, syncs the skills' copies and runs
    the validator. It commits nothing, and a red validator puts every file
    back. `rpcn-refs-version` stays `gen_refs`'s.
-2. `uv run tools/run_evals.py` records a full run for the stamped skills (the
-   stamp changes `skills/`, so the previous record no longer matches). A
-   `--retry` record is refused at the tag step.
+2. `uv run tools/run_evals.py --full` records a full run for the stamped
+   skills (the stamp changes `skills/`, so the previous record no longer
+   matches). The tag step accepts only a passing `mode: full` record, of
+   either schema, for the skills hash: a scoped (or older retry) record is
+   refused, and the message names the full-record need.
 3. `uv run tools/release.py tag <version>` accepts only `prepare`'s files plus
    that one passing record under `evals/results/`, and names anything else.
    It commits them as one stamp commit and tags it `v<version>`. If tagging

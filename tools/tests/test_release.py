@@ -116,13 +116,20 @@ class Repo(unittest.TestCase):
         return git(self.root, "status", "--porcelain", "--untracked-files=all").stdout
 
     def write_record(self, full_hash: str | None = None, passed: bool = True, mode: str | None = None,
-                     date: str = "2026-12-04") -> str:
+                     date: str = "2026-12-04", schema: int = 1) -> str:
         full = full_hash or eval_record.skills_hash(self.root)
-        path = eval_record.record_path(self.root, date, full)
+        if schema == 1:  # the old name, with no mode
+            path = eval_record.results_dir(self.root) / f"{date}-{full[:12]}.json"
+        else:
+            path = eval_record.record_path(self.root, date, full, mode or "full")
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"schema": 1, "skills_hash": full, "passed": passed}
+        data = {"schema": schema, "skills_hash": full, "passed": passed}
         if mode is not None:
             data["mode"] = mode
+        if schema == 2:
+            hashes = eval_record.skill_hashes(self.root)
+            data.update(mode=mode or "full", skill_hashes=hashes, covers=hashes, scenarios=[],
+                        descriptions_hash=eval_record.descriptions_hash(self.root))
         path.write_text(json.dumps(data) + "\n")
         return path.relative_to(self.root).as_posix()
 
@@ -347,7 +354,8 @@ class Tag(Repo):
         record = self.write_record(mode="retry")
         base = self.head()
         result, code = self.run_step("tag", "0.2.0")
-        self.assertRefused(result, code, record, "is a retry (mode: retry)", "a release needs a full record")
+        self.assertRefused(result, code, record, "is a retry record (mode: retry)", "a release needs a full record",
+                           "run_evals.py --full")
         self.assertNotIn("changes other than", " ".join(result["errors"]))
         self.assertEqual(self.head(), base)
 
@@ -370,8 +378,30 @@ class Tag(Repo):
         retry = self.write_record(mode="retry", date="2026-12-04")
         result, code = self.run_step("tag", "0.2.0")
         text = " ".join(result["errors"])
-        self.assertNotIn("is a retry", text)
+        self.assertNotIn("is a retry record", text)
         self.assertRefused(result, code, f"changes other than the stamps and one record: {retry}")
+
+    def test_tag_with_only_a_scoped_schema_2_record_refused(self) -> None:
+        self.prepare()
+        record = self.write_record(mode="scoped", schema=2)
+        self.assertTrue(record.endswith("-scoped.json"), record)
+        base = self.head()
+        result, code = self.run_step("tag", "0.2.0")
+        self.assertRefused(result, code, record, "is a scoped record (mode: scoped)",
+                           "a release needs a full record")
+        self.assertEqual(self.head(), base)
+
+    def test_tag_with_a_full_schema_2_record(self) -> None:
+        self.prepare()
+        self.write_record(mode="scoped", schema=2, date="2026-12-04")
+        record = self.write_record(mode="full", schema=2, date="2026-12-04")
+        self.assertTrue(record.endswith("-full.json"), record)
+        # a scoped and a full record of the same day and hash never collide
+        self.assertTrue((self.root / record.replace("-full.json", "-scoped.json")).is_file())
+        (self.root / record.replace("-full.json", "-scoped.json")).unlink()
+        result, code = self.run_step("tag", "0.2.0")
+        self.assertEqual(code, 0, result)
+        self.assertIn(record, result["files"])
 
     def test_tag_with_full_mode_record(self) -> None:
         self.prepare()

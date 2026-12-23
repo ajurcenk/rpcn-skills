@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = []
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
 """Unit tests for tools/eval_record.py, tools/eval_record_check.py and
 tools/run_evals.py. No Claude calls: run_evals is driven by a fake `claude`
@@ -51,10 +51,20 @@ def write(path: Path, text: str | bytes) -> Path:
     return path
 
 
+SKILL_FILES = {
+    "skills/rpcn-test/SKILL.md": "---\nname: rpcn-test\ndescription: Lints a pipeline.\n---\nbody\n",
+    "skills/rpcn-test/references/a.md": "ref a\n",
+    "skills/rpcn-test/scripts/rpcn_check.py": "print('x')\n",
+    "skills/rpcn-author/SKILL.md": "---\nname: rpcn-author\ndescription: >-\n  Writes a\n  pipeline.\n---\nbody\n",
+    "skills/rpcn-author/references/b.md": "ref b\n",
+    "skills/rpcn-design/SKILL.md": "---\nname: rpcn-design\ndescription: Designs a pipeline.\n---\nbody\n",
+}
+SKILLS = ["rpcn-author", "rpcn-design", "rpcn-test"]
+
+
 def make_skills(root: Path) -> None:
-    write(root / "skills/rpcn-test/SKILL.md", "---\nname: rpcn-test\n---\nbody\n")
-    write(root / "skills/rpcn-test/references/a.md", "ref a\n")
-    write(root / "skills/rpcn-test/scripts/rpcn_check.py", "print('x')\n")
+    for rel, text in SKILL_FILES.items():
+        write(root / rel, text)
 
 
 def git_init(root: Path) -> None:
@@ -75,8 +85,7 @@ class HashTests(unittest.TestCase):
     def test_matches_the_documented_formula(self) -> None:
         make_skills(self.tmp)
         expected = hashlib.sha256()
-        for rel in sorted(["skills/rpcn-test/SKILL.md", "skills/rpcn-test/references/a.md",
-                           "skills/rpcn-test/scripts/rpcn_check.py"]):
+        for rel in sorted(SKILL_FILES):
             d = hashlib.sha256((self.tmp / rel).read_bytes()).hexdigest()
             expected.update(rel.encode() + b"\0" + d.encode() + b"\n")
         self.assertEqual(eval_record.skills_hash(self.tmp), expected.hexdigest())
@@ -93,10 +102,11 @@ class HashTests(unittest.TestCase):
         make_skills(self.tmp)
         other = self.tmp / "elsewhere" / "repo"
         # same content, created in reverse order, at another path
-        write(other / "skills/rpcn-test/scripts/rpcn_check.py", "print('x')\n")
-        write(other / "skills/rpcn-test/references/a.md", "ref a\n")
-        write(other / "skills/rpcn-test/SKILL.md", "---\nname: rpcn-test\n---\nbody\n")
+        for rel in reversed(list(SKILL_FILES)):
+            write(other / rel, SKILL_FILES[rel])
         self.assertEqual(eval_record.skills_hash(self.tmp), eval_record.skills_hash(other))
+        self.assertEqual(eval_record.skill_hashes(self.tmp), eval_record.skill_hashes(other))
+        self.assertEqual(eval_record.descriptions_hash(self.tmp), eval_record.descriptions_hash(other))
 
     def test_changes_when_content_changes(self) -> None:
         make_skills(self.tmp)
@@ -156,12 +166,76 @@ class HashTests(unittest.TestCase):
         write(self.tmp / "README.md", "x")
         self.assertEqual(eval_record.skills_hash(self.tmp), first)
 
+    def test_a_skill_hash_is_the_formula_over_its_own_files(self) -> None:
+        make_skills(self.tmp)
+        hashes = eval_record.skill_hashes(self.tmp)
+        self.assertEqual(sorted(hashes), SKILLS)
+        expected = hashlib.sha256()
+        for rel in sorted(r for r in SKILL_FILES if r.startswith("skills/rpcn-test/")):
+            d = hashlib.sha256((self.tmp / rel).read_bytes()).hexdigest()
+            expected.update(rel.encode() + b"\0" + d.encode() + b"\n")  # repo-relative paths
+        self.assertEqual(hashes["rpcn-test"], expected.hexdigest())
+        self.assertEqual(eval_record.skill_hash(self.tmp, "rpcn-test"), expected.hexdigest())
+
+    def test_a_change_in_one_skill_changes_only_its_hash_and_the_whole(self) -> None:
+        make_skills(self.tmp)
+        git_init(self.tmp)
+        whole, hashes = eval_record.skills_hash(self.tmp), eval_record.skill_hashes(self.tmp)
+        desc = eval_record.descriptions_hash(self.tmp)
+        write(self.tmp / "skills/rpcn-test/references/a.md", "ref a, edited\n")
+        after = eval_record.skill_hashes(self.tmp)
+        self.assertNotEqual(eval_record.skills_hash(self.tmp), whole)
+        self.assertNotEqual(after["rpcn-test"], hashes["rpcn-test"])
+        self.assertEqual({k: v for k, v in after.items() if k != "rpcn-test"},
+                         {k: v for k, v in hashes.items() if k != "rpcn-test"})
+        self.assertEqual(eval_record.descriptions_hash(self.tmp), desc)  # a body edit: same descriptions
+        # pycache and gitignored files count in no skill's hash either
+        write(self.tmp / "skills/rpcn-author/scripts/__pycache__/x.pyc", b"\0")
+        self.assertEqual(eval_record.skill_hashes(self.tmp), after)
+
+    def test_a_description_change_changes_the_descriptions_hash(self) -> None:
+        make_skills(self.tmp)
+        desc = eval_record.descriptions_hash(self.tmp)
+        hashes = eval_record.skill_hashes(self.tmp)
+        # the same YAML value written another way parses the same, as validate_skills.py parses it
+        write(self.tmp / "skills/rpcn-author/SKILL.md",
+              "---\nname: rpcn-author\ndescription: Writes a pipeline.\n---\nbody\n")
+        self.assertEqual(eval_record.descriptions_hash(self.tmp), desc)
+        self.assertNotEqual(eval_record.skill_hashes(self.tmp)["rpcn-author"], hashes["rpcn-author"])
+        write(self.tmp / "skills/rpcn-author/SKILL.md",
+              "---\nname: rpcn-author\ndescription: Writes a Kafka pipeline.\n---\nbody\n")
+        self.assertNotEqual(eval_record.descriptions_hash(self.tmp), desc)
+        # the documented formula: [skill, name, description] in skill-name order
+        rows = [["rpcn-author", "rpcn-author", "Writes a Kafka pipeline."],
+                ["rpcn-design", "rpcn-design", "Designs a pipeline."],
+                ["rpcn-test", "rpcn-test", "Lints a pipeline."]]
+        self.assertEqual(eval_record.descriptions_hash(self.tmp),
+                         hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode()).hexdigest())
+
+    def test_a_file_directly_under_skills_belongs_to_no_skill(self) -> None:
+        make_skills(self.tmp)
+        hashes = eval_record.skill_hashes(self.tmp)
+        whole = eval_record.skills_hash(self.tmp)
+        self.assertEqual(eval_record.stray_skill_files(self.tmp), [])
+        write(self.tmp / "skills/x.md", "stray\n")
+        self.assertEqual(eval_record.stray_skill_files(self.tmp), ["skills/x.md"])
+        self.assertEqual(eval_record.skill_hashes(self.tmp), hashes)
+        self.assertNotEqual(eval_record.skills_hash(self.tmp), whole)
+
 
 def record(full_hash: str, passed: bool = True, schema: object = 1) -> dict:
     return {"schema": schema, "skills_hash": full_hash, "date": "2026-10-30",
             "git_head": None, "dirty": None, "plugin_version": "0.1.0", "claude_version": "x",
             "trigger": {"ok": passed}, "scenarios": [], "compare": None,
             "passed": passed, "cost_usd": 0}
+
+
+def record2(root: Path, passed: bool = True, mode: str = "scoped", covers: dict | None = None) -> dict:
+    """A schema-2 record for the current content of `root`, covering every skill unless told."""
+    hashes = eval_record.skill_hashes(root)
+    return {**record(eval_record.skills_hash(root), passed, schema=2), "mode": mode,
+            "skill_hashes": hashes, "descriptions_hash": eval_record.descriptions_hash(root),
+            "covers": hashes if covers is None else covers, "uncovered": []}
 
 
 class CheckTests(unittest.TestCase):
@@ -172,8 +246,9 @@ class CheckTests(unittest.TestCase):
         self.full = eval_record.skills_hash(self.tmp)
         self.results = self.tmp / "evals/results"
 
-    def put(self, data: dict | str, date: str = "2026-10-30", prefix: str | None = None) -> Path:
-        name = f"{date}-{(prefix or self.full)[:12]}.json"
+    def put(self, data: dict | str, date: str = "2026-10-30", prefix: str | None = None,
+            suffix: str = "") -> Path:
+        name = f"{date}-{(prefix or self.full)[:12]}{suffix}.json"
         text = data if isinstance(data, str) else json.dumps(data)
         return write(self.results / name, text)
 
@@ -231,7 +306,7 @@ class CheckTests(unittest.TestCase):
         self.assertIn(path.name, out["reason"])
 
     def test_wrong_schema_exits_2(self) -> None:
-        path = self.put(record(self.full, schema=2))
+        path = self.put(record(self.full, schema=3))
         code, out = self.check()
         self.assertEqual(code, 2)
         self.assertIn(path.name, out["reason"])
@@ -244,6 +319,70 @@ class CheckTests(unittest.TestCase):
         (self.results / "2026-10-30T10-00-00").mkdir(parents=True)
         self.put(record(self.full))
         self.assertEqual(self.check()[0], 0)
+
+    # schema 2 (AD-14): one passing record that covers every skill at its current hash
+
+    def test_schema_2_record_covering_every_skill_passes(self) -> None:
+        path = self.put(record2(self.tmp), suffix="-scoped")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["record"], path.relative_to(self.tmp).as_posix())
+        self.assertEqual(out["uncovered"], [])
+
+    def test_schema_2_record_names_each_uncovered_skill(self) -> None:
+        hashes = eval_record.skill_hashes(self.tmp)
+        covers = {**hashes, "rpcn-design": "0" * 64}
+        del covers["rpcn-author"]
+        self.put(record2(self.tmp, covers=covers), suffix="-scoped")
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["uncovered"], ["rpcn-author", "rpcn-design"])
+        self.assertIn("uncovered: rpcn-author, rpcn-design", out["reason"])
+        self.assertIn("run_evals.py", out["reason"])
+
+    def test_schema_2_record_with_another_descriptions_hash_fails(self) -> None:
+        self.put({**record2(self.tmp), "descriptions_hash": "0" * 64}, suffix="-full")
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("descriptions hash", out["reason"])
+
+    def test_no_record_names_every_skill_uncovered(self) -> None:
+        code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertEqual(out["uncovered"], SKILLS)
+
+    def test_schema_2_failed_name_is_never_a_candidate(self) -> None:
+        self.put(record2(self.tmp), suffix="-scoped.failed-101010")
+        self.assertEqual(self.check()[0], 1)
+
+    def test_old_and_new_names_on_one_day_are_both_found(self) -> None:
+        old = self.put(record(self.full, passed=False))
+        scoped = self.put(record2(self.tmp, passed=False), suffix="-scoped")
+        full = self.put(record2(self.tmp, mode="full"), suffix="-full")
+        self.assertEqual(eval_record.candidate_records(self.tmp, self.full), sorted([old, scoped, full]))
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["record"], full.relative_to(self.tmp).as_posix())
+        self.assertNotEqual(eval_record.record_path(self.tmp, "2026-10-30", self.full, "full"),
+                            eval_record.record_path(self.tmp, "2026-10-30", self.full, "scoped"))
+
+    def test_schema_2_record_missing_covers_exits_2(self) -> None:
+        data = record2(self.tmp)
+        del data["covers"]
+        path = self.put(data, suffix="-full")
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn(path.name, out["reason"])
+        self.assertIn("covers", out["reason"])
+
+    def test_a_file_directly_under_skills_fails_naming_it(self) -> None:
+        self.put(record(self.full))
+        write(self.tmp / "skills/x.md", "stray\n")
+        self.full = eval_record.skills_hash(self.tmp)
+        self.put(record(self.full))  # even with a record for the new whole hash
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("skills/x.md", out["reason"])
 
 
 FAKE_CLAUDE = """#!/usr/bin/env python3
@@ -389,6 +528,14 @@ sys.stderr.write("Ran 120 tests in 1.0s\\n\\nOK\\n")
 '''
 
 
+BRIEF = ("name", "result", "runs", "passed", "gate")
+
+
+def brief(rows: list[dict]) -> list[dict]:
+    """The rows without what decides their validity (install, hashes, carried_from)."""
+    return [{k: r[k] for k in BRIEF if k in r} for r in rows]
+
+
 def aggregate(fail_cases: int = 0, runs: int = 3) -> dict:
     """14 cases x runs; the first `fail_cases` positives fail every run."""
     cases = []
@@ -417,9 +564,9 @@ class RunEvalsHarness:
         for name in POSITIVES + NEGATIVES:  # the case folders the gate checks the result against
             write(self.repo / "evals" / name / "prompt.md", "x\n")
         write(self.project / "scenarios/rpcn-test__lint_broken/expect.toml",
-              'skill = "rpcn-test"\n[status]\nstatus = "complete"\n')
+              'install = ["rpcn-test"]\nskill = "rpcn-test"\n[status]\nstatus = "complete"\n')
         write(self.project / "scenarios/rpcn-test__compare_lint/expect.toml",
-              'skill = "rpcn-test"\n[compare]\nenabled = true\n')
+              'install = ["rpcn-test"]\nskill = "rpcn-test"\n[compare]\nenabled = true\n')
         write(self.repo / "tools/rpcn_versions.txt", "# pins\n4.100.0\n4.115.0\n")
         self.binaries = [write(self.repo / f".cache/rpcn/{v}/redpanda-connect", "fake\n")
                          for v in ("4.100.0", "4.115.0")]
@@ -450,10 +597,11 @@ class RunEvalsHarness:
         self.assertEqual(len(recs), 1, recs)
         full = eval_record.skills_hash(self.repo)
         rec = json.loads(recs[0].read_text())
+        mode = rec["mode"]
         if rec["passed"]:
-            self.assertRegex(recs[0].name, rf"^\d{{4}}-\d\d-\d\d-{full[:12]}\.json$")
-        else:  # a name the check's *-<hash12>.json glob never matches
-            self.assertRegex(recs[0].name, rf"^\d{{4}}-\d\d-\d\d-{full[:12]}\.failed-\d{{6}}\.json$")
+            self.assertRegex(recs[0].name, rf"^\d{{4}}-\d\d-\d\d-{full[:12]}-{mode}\.json$")
+        else:  # a name the check never counts as a candidate
+            self.assertRegex(recs[0].name, rf"^\d{{4}}-\d\d-\d\d-{full[:12]}-{mode}\.failed-\d{{6}}\.json$")
         return rec
 
     def check_code(self) -> int:
@@ -468,12 +616,29 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
         proc = self.run_evals()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         rec = self.only_record()
-        self.assertEqual(rec["schema"], 1)
+        self.assertEqual(rec["schema"], 2)
+        self.assertEqual(rec["mode"], "full")
+        self.assertEqual(rec["skill_hashes"], eval_record.skill_hashes(self.repo))
+        self.assertEqual(rec["covers"], eval_record.skill_hashes(self.repo))
+        self.assertEqual(rec["uncovered"], [])
+        self.assertEqual(rec["descriptions_hash"], eval_record.descriptions_hash(self.repo))
+        self.assertEqual(rec["runs"], 2)
+        self.assertEqual(rec["pins_hash"],
+                         hashlib.sha256((self.repo / "tools/rpcn_versions.txt").read_bytes()).hexdigest())
+        self.assertEqual(rec["runner_files"]["arms.toml"], None)
+        self.assertEqual(rec["runner_hash"], eval_record.hash_files(self.project, ["run_scenarios.py"]))
+        self.assertEqual(rec["ran"], [{"name": "rpcn-test__lint_broken", "reason": "new: no earlier schema-2 row"}])
+        row = rec["scenarios"][0]
+        self.assertEqual(row["install"], ["rpcn-test"])
+        self.assertEqual(row["skill_hashes"], {"rpcn-test": eval_record.skill_hash(self.repo, "rpcn-test")})
+        self.assertEqual(row["folder_hash"], eval_record.hash_files(
+            self.project, ["scenarios/rpcn-test__lint_broken/expect.toml"]))
+        self.assertNotIn("carried_from", row)
         self.assertEqual(rec["skills_hash"], eval_record.skills_hash(self.repo))
         self.assertTrue(rec["passed"])
         self.assertTrue(rec["trigger"]["ok"])
         self.assertEqual(rec["trigger"]["accuracy"], 1.0)
-        self.assertEqual(rec["scenarios"],
+        self.assertEqual(brief(rec["scenarios"]),
                          [{"name": "rpcn-test__lint_broken", "result": "PASS", "runs": 2, "passed": 2}])
         self.assertIsNone(rec["compare"])
         self.assertEqual(rec["plugin_version"], "0.1.0")
@@ -603,29 +768,30 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
         rec = self.only_record()
         self.assertFalse(rec["passed"])
         self.assertTrue(rec["trigger"]["ok"])
-        self.assertEqual(rec["scenarios"][0], {"name": "rpcn-test__lint_broken",
-                                               "result": "FAIL", "runs": 2, "passed": 0})
+        self.assertEqual(brief(rec["scenarios"])[0], {"name": "rpcn-test__lint_broken",
+                                                      "result": "FAIL", "runs": 2, "passed": 0})
+        self.assertEqual(rec["uncovered"], ["rpcn-test"])
 
     def test_ungated_failure_is_recorded_and_never_fails_the_record(self) -> None:
-        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'install = ["rpcn-explain"]\nskill = "rpcn-explain"\ngate = false\n')
         proc = self.run_evals(FAKE_SCENARIO_FAIL=UNGATED)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         rec = self.only_record()
         self.assertTrue(rec["passed"])
-        self.assertEqual(rec["scenarios"], [
+        self.assertEqual(brief(rec["scenarios"]), [
             {"name": "rpcn-test__lint_broken", "result": "PASS", "runs": 2, "passed": 2},
             {"name": UNGATED, "result": "FAIL", "runs": 2, "passed": 0, "gate": False}])
         self.assertIn(f"scenarios: {UNGATED} FAIL 0/2 (not gated)", proc.stdout)
         self.assertEqual(self.check_code(), 0)
 
     def test_ungated_pass_never_passes_a_failing_record(self) -> None:
-        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'install = ["rpcn-explain"]\nskill = "rpcn-explain"\ngate = false\n')
         proc = self.run_evals(FAKE_SCENARIO_FAIL="rpcn-test__lint_broken")
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         rec = self.only_record()
         self.assertFalse(rec["passed"])
-        self.assertEqual(rec["scenarios"][1], {"name": UNGATED, "result": "PASS", "runs": 2, "passed": 2,
-                                               "gate": False})
+        self.assertEqual(brief(rec["scenarios"])[1], {"name": UNGATED, "result": "PASS", "runs": 2,
+                                                      "passed": 2, "gate": False})
         self.assertEqual(self.check_code(), 1)
 
     def test_summarize_copies_an_ungated_row(self) -> None:
@@ -667,7 +833,7 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
 
     def test_crashed_arm_of_an_ungated_comparison_never_fails_the_record(self) -> None:
         write(self.project / "scenarios/rpcn-test__compare_lint/expect.toml",
-              'skill = "rpcn-test"\ngate = false\n[compare]\nenabled = true\n')
+              'install = ["rpcn-test"]\nskill = "rpcn-test"\ngate = false\n[compare]\nenabled = true\n')
         proc = self.run_evals("--with-compare", FAKE_ARMS_CRASHED="1")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         rec = self.only_record()
@@ -692,8 +858,8 @@ class RunEvalsTests(RunEvalsHarness, unittest.TestCase):
         proc = self.run_evals()
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("git", proc.stdout)
-        # only the free runner tests ran, no paid step
-        self.assertEqual(self.calls(), f"runner_tests cwd={self.project.resolve()}\n")
+        # it fails in the refusals, before the runner tests and any paid step
+        self.assertEqual(self.calls(), "")
         self.assertEqual(self.records(), [])
 
     def test_skills_change_mid_run_exits_2_without_record(self) -> None:
@@ -930,8 +1096,8 @@ class ResumeTests(RunEvalsHarness, unittest.TestCase):
         self.assertNotIn("plugin eval", self.calls_after(mark))
         rec = self.only_record()
         self.assertFalse(rec["passed"])
-        self.assertEqual(rec["scenarios"], [{"name": "rpcn-test__lint_broken", "result": "FAIL",
-                                             "runs": 2, "passed": 1}])
+        self.assertEqual(brief(rec["scenarios"]), [{"name": "rpcn-test__lint_broken", "result": "FAIL",
+                                                    "runs": 2, "passed": 1}])
         self.assertEqual(self.check_code(), 1)
 
     def test_runs_dir_with_no_results_runs_every_scenario_again(self) -> None:
@@ -954,6 +1120,13 @@ class ResumeTests(RunEvalsHarness, unittest.TestCase):
                 mark = len(self.calls())
                 self.assert_refused(self.run_evals("--resume", *extra), mark, needle,
                                     "run without --resume to start over")
+
+    def test_pins_change_mismatch(self) -> None:
+        self.interrupt_in_scenarios()
+        pins = self.repo / "tools/rpcn_versions.txt"
+        pins.write_text(pins.read_text() + "# moved\n")
+        mark = len(self.calls())
+        self.assert_refused(self.run_evals("--resume"), mark, "pins (tools/rpcn_versions.txt) differs")
 
     def test_trigger_case_file_edit_mismatch(self) -> None:
         self.interrupt_in_scenarios()
@@ -987,7 +1160,7 @@ class ResumeTests(RunEvalsHarness, unittest.TestCase):
 
     def test_scenario_list_mismatch(self) -> None:
         self.interrupt_in_scenarios()
-        write(self.project / "scenarios/rpcn-test__new/expect.toml", 'skill = "rpcn-test"\n')
+        write(self.project / "scenarios/rpcn-test__new/expect.toml", 'install = ["rpcn-test"]\nskill = "rpcn-test"\n')
         mark = len(self.calls())
         self.assert_refused(self.run_evals("--resume"), mark,
                             "scenario list differs (added rpcn-test__new)")
@@ -1058,422 +1231,304 @@ class ResumeTests(RunEvalsHarness, unittest.TestCase):
 LINT = "rpcn-test__lint_broken"
 SECOND = "rpcn-test__second"
 COMPARE = "rpcn-test__compare_lint"
+AUTHOR = "rpcn-author__write"
+CHAIN = "rpcn-design__chain_write"  # installs design and author
+NEW = "rpcn-design__new"
+GATED = [AUTHOR, CHAIN, LINT, SECOND]  # in list order
 
 
-class RetryTests(RunEvalsHarness, unittest.TestCase):
-    """--retry, one test per row of the story-13 plan's I/O matrix; fake claude and runner only."""
+class ScopedTests(RunEvalsHarness, unittest.TestCase):
+    """The scoped run (story 14), one test per row of its plan's I/O matrix; fake claude and runner only."""
 
     def setUp(self) -> None:
         super().setUp()
         self.agg.write_text(json.dumps(aggregate(runs=2)))
-        write(self.project / f"scenarios/{SECOND}/expect.toml", 'skill = "rpcn-test"\n')
+        write(self.project / f"scenarios/{SECOND}/expect.toml", 'install = ["rpcn-test"]\n')
+        write(self.project / f"scenarios/{AUTHOR}/expect.toml", 'install = ["rpcn-author"]\n')
+        write(self.project / f"scenarios/{CHAIN}/expect.toml", 'install = ["rpcn-design", "rpcn-author"]\n')
         write(self.project / ".gitignore", "runs/\n")
         write(self.project / "arms.toml", "# arms\n")
         git_init(self.project)
 
-    def commit(self, msg: str = "edit") -> None:
-        for cmd in (["add", "-A"], ["commit", "-q", "-m", msg]):
-            subprocess.run(["git", "-C", str(self.project), *cmd], check=True, capture_output=True)
-
-    def head(self) -> str:
-        return run(["git", "-C", str(self.project), "rev-parse", "HEAD"]).stdout.strip()
-
-    def state_dir(self) -> Path:
-        return self.repo / "evals/results/.resume" / eval_record.skills_hash(self.repo)[:12]
-
-    def first_run(self, code: int = 0, *extra: str, **env: str) -> int:
-        """The earlier run; returns the log mark after it. A passing record it
-        wrote is removed: with one, --retry refuses (see test_passing_record_refuses)."""
+    def go(self, *extra: str, code: int = 0, **env: str) -> subprocess.CompletedProcess:
         proc = self.run_evals(*extra, **env)
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for path in self.records():
-            if ".failed-" not in path.name:
-                path.unlink()
-        return len(self.calls())
-
-    def retry(self, code: int = 0, *extra: str, **env: str) -> subprocess.CompletedProcess:
-        proc = self.run_evals("--retry", *extra, **env)
         self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
         return proc
 
-    def retry_record(self) -> dict:
-        recs = [p for p in self.records() if json.loads(p.read_text()).get("mode") == "retry"]
-        self.assertEqual(len(recs), 1, self.records())
-        return json.loads(recs[0].read_text())
+    def newest(self) -> tuple[Path, dict]:
+        path = max(self.records(), key=lambda p: p.stat().st_mtime_ns)
+        return path, json.loads(path.read_text())
+
+    def rel(self, path: Path) -> str:
+        return path.relative_to(self.repo).as_posix()
+
+    def ran(self, rec: dict) -> list[str]:
+        return [r["name"] for r in rec["scenarios"] if "carried_from" not in r]
+
+    def carried(self, rec: dict) -> dict[str, str]:
+        return {r["name"]: r["carried_from"] for r in rec["scenarios"] if "carried_from" in r}
+
+    def scenario_calls(self, mark: int) -> list[str]:
+        return [ln for ln in self.calls()[mark:].splitlines() if ln.startswith("run_scenarios ")]
 
     def assert_refused(self, proc: subprocess.CompletedProcess, mark: int, *needles: str) -> None:
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         for n in needles:
             self.assertIn(n, proc.stdout)
-        self.assertIn("run a full record", proc.stdout)
         later = self.calls()[mark:]
         self.assertNotIn("plugin eval", later)  # no paid step
         self.assertNotIn("run_scenarios", later)
 
-    def test_one_failed_scenario_reruns_only_it(self) -> None:
-        old_head = self.head()
-        mark = self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        failed = self.only_record_path()
-        write(self.project / f"scenarios/{LINT}/expect.toml", 'skill = "rpcn-test"\n# loosened\n')
-        self.commit("loosen the check")
-        proc = self.retry()
-        later = self.calls()[mark:]
-        self.assertNotIn("plugin eval", later)  # every trigger case carried
-        self.assertIn("] retry: from ", proc.stdout)
-        resume = sorted(self.state_dir().glob("retry-*"))
-        self.assertEqual(len(resume), 1)
-        self.assertIn(f"--resume {resume[0]} --scenario {LINT} --scenario {SECOND}", later)
-        pruned = json.loads((resume[0] / "results.json").read_text())
-        self.assertEqual([e["name"] for e in pruned["scenarios"]], [SECOND])
-        # the earlier state and trigger JSON are kept beside it; the old runs folder too
-        self.assertTrue((resume[0] / "state.json").is_file())
-        self.assertTrue((resume[0] / "trigger.json").is_file())
-        self.assertTrue((self.project / "runs/t1/results.json").is_file())
-        rec = self.retry_record()
+    def edit_skill(self, skill: str) -> None:
+        path = self.repo / f"skills/{skill}/references/edit.md"
+        write(path, (path.read_text() if path.exists() else "") + "edited\n")
+
+    def test_first_schema_2_run_with_only_schema_1_records_runs_everything(self) -> None:
+        full = eval_record.skills_hash(self.repo)
+        write(self.repo / f"evals/results/2026-12-01-{full[:12]}.json", json.dumps(record(full)))
+        proc = self.go("--plan")
+        self.assertIn("] plan: run 4 scenario(s):", proc.stdout)
+        self.assertIn("] plan: carry 0 scenario(s):", proc.stdout)
+        self.go()
+        path, rec = self.newest()
+        self.assertTrue(path.name.endswith(f"-{full[:12]}-full.json"), path.name)
+        self.assertEqual(rec["mode"], "full")
+        self.assertEqual(self.ran(rec), GATED)
+        self.assertEqual(self.carried(rec), {})
+
+    def test_one_skill_changed_runs_only_its_scenarios_and_carries_the_rest(self) -> None:
+        self.go()
+        first, _ = self.newest()
+        self.edit_skill("rpcn-test")
+        mark = len(self.calls())
+        self.go()
+        path, rec = self.newest()
+        self.assertTrue(path.name.endswith("-scoped.json"), path.name)
+        self.assertEqual(rec["mode"], "scoped")
         self.assertTrue(rec["passed"])
-        self.assertEqual(rec["mode"], "retry")
-        self.assertEqual(rec["retried_from"], {
-            "record": failed.relative_to(self.repo).as_posix(),
-            "runs_dir": "runs/t1", "test_project_head": old_head,
-            "carried_scenarios": [SECOND],
-            "rerun_scenarios": [{"name": LINT, "reason": "failed"}],
-            "dropped_scenarios": [],
-            "carried_trigger_cases": sorted(POSITIVES + NEGATIVES),
-            "rerun_trigger_cases": []})
-        self.assertEqual(rec["scenarios"], [
-            {"name": LINT, "result": "PASS", "runs": 2, "passed": 2},
-            {"name": SECOND, "result": "PASS", "runs": 2, "passed": 2}])
-        self.assertAlmostEqual(rec["cost_usd"], 3.0 + 4 * 0.25)  # every run the record counts
-        self.assertAlmostEqual(rec["retry_cost_usd"], 2 * 0.25)  # only the re-run scenario
-        self.assertEqual(rec["trigger"]["runs_total"], 28)
-        # eval_record_check accepts a retry record
+        self.assertEqual(self.ran(rec), [LINT, SECOND])
+        self.assertEqual(self.carried(rec), {AUTHOR: self.rel(first), CHAIN: self.rel(first)})
+        self.assertEqual(rec["ran"], [{"name": LINT, "reason": "skill changed: rpcn-test"},
+                                      {"name": SECOND, "reason": "skill changed: rpcn-test"}])
+        later = self.calls()[mark:]
+        self.assertEqual(later.count("plugin eval"), 1)  # the whole trigger suite, every time
+        self.assertNotIn("--case", later)
+        [call] = self.scenario_calls(mark)
+        self.assertTrue(call.endswith(f"--scenario {LINT} --scenario {SECOND}"), call)
+        self.assertEqual(rec["covers"], eval_record.skill_hashes(self.repo))
+        self.assertEqual([r["name"] for r in rec["scenarios"]], GATED)
+        self.assertAlmostEqual(rec["cost_usd"], 3.0 + 4 * 0.25)  # only what this run ran
+        self.assertEqual(self.check_code(), 0)  # CI takes a scoped record that covers every skill
+
+    def test_new_or_changed_scenario_folders_run(self) -> None:
+        self.go()
+        write(self.project / f"scenarios/{NEW}/expect.toml", 'install = ["rpcn-design"]\n')
+        write(self.project / f"scenarios/{AUTHOR}/fixtures/in.yaml", "x: 1\n")  # untracked counts
+        self.go()
+        _, rec = self.newest()
+        self.assertEqual(rec["ran"], [{"name": AUTHOR, "reason": "folder changed"},
+                                      {"name": NEW, "reason": "new: no earlier schema-2 row"}])
+        self.assertEqual(sorted(self.carried(rec)), [CHAIN, LINT, SECOND])
+
+    def test_a_chain_reruns_when_any_skill_it_installs_changed(self) -> None:
+        self.go()
+        self.edit_skill("rpcn-author")
+        self.go()
+        _, rec = self.newest()
+        self.assertEqual(rec["ran"], [{"name": AUTHOR, "reason": "skill changed: rpcn-author"},
+                                      {"name": CHAIN, "reason": "skill changed: rpcn-author"}])
+        self.assertEqual(sorted(self.carried(rec)), [LINT, SECOND])
+
+    def test_shared_file_drift_refuses_and_a_synced_change_runs_every_skill(self) -> None:
+        write(self.repo / "tools/shared/common.md", "common\n")
+        for skill in SKILLS:
+            write(self.repo / f"skills/{skill}/shared.txt", "common.md references/common.md\n")
+        sync = TOOLS / "sync_shared.py"
+        self.assertEqual(run(["uv", "run", str(sync), "--root", str(self.repo)]).returncode, 0)
+        self.go()
+        write(self.repo / "tools/shared/common.md", "common, edited\n")
+        for extra in ((), ("--plan",)):
+            with self.subTest(extra=extra):
+                mark = len(self.calls())
+                self.assert_refused(self.run_evals(*extra), mark, "sync_shared --check reports drift",
+                                    "references/common.md differs", "uv run tools/sync_shared.py")
+        self.assertEqual(run(["uv", "run", str(sync), "--root", str(self.repo)]).returncode, 0)
+        self.go()
+        _, rec = self.newest()
+        self.assertEqual(rec["mode"], "full")
+        self.assertEqual(self.ran(rec), GATED)
+
+    def test_runner_arms_or_pins_change_makes_no_pass_valid(self) -> None:
+        self.go()
+        for rel, reason in (("run_scenarios.py", "runner changed"), ("arms.toml", "runner changed"),
+                            ("tools/rpcn_versions.txt", "pins changed")):
+            with self.subTest(rel=rel):
+                path = (self.repo if rel.startswith("tools/") else self.project) / rel
+                before = path.read_text()
+                path.write_text(before + "# changed\n")
+                proc = self.go("--plan")
+                self.assertIn("] plan: run 4 scenario(s):", proc.stdout)
+                self.assertIn(f"] plan:   {LINT} ({reason}", proc.stdout)
+                path.write_text(before)
+        (self.project / "arms.toml").write_text("# arms, edited\n")
+        self.go()
+        _, rec = self.newest()
+        self.assertEqual(self.ran(rec), GATED)
+        self.assertEqual(rec["mode"], "full")
+
+    def test_other_runs_make_no_pass_valid(self) -> None:
+        self.go()
+        proc = self.go("--plan", "--runs", "3")
+        self.assertIn(f"] plan:   {LINT} (--runs differs (ran 2, now 3))", proc.stdout)
+        self.assertIn("] plan: carry 0 scenario(s):", proc.stdout)
+
+    def test_a_failed_attempt_carries_its_valid_passing_rows(self) -> None:
+        self.go(code=1, FAKE_SCENARIO_FAIL=LINT)
+        failed, rec = self.newest()
+        self.assertRegex(failed.name, r"-full\.failed-\d{6}\.json$")
+        self.assertEqual(rec["uncovered"], ["rpcn-test"])
+        self.go()
+        path, rec = self.newest()
+        self.assertTrue(path.name.endswith("-scoped.json"), path.name)
+        self.assertEqual(rec["ran"], [{"name": LINT, "reason": "failed"}])
+        self.assertEqual(self.carried(rec), {n: self.rel(failed) for n in (AUTHOR, CHAIN, SECOND)})
+        self.assertTrue(rec["passed"])
         self.assertEqual(self.check_code(), 0)
 
-    def test_changed_scenario_reruns(self) -> None:
-        mark = self.first_run()
-        write(self.project / f"scenarios/{SECOND}/expect.toml", 'skill = "rpcn-test"\n# edited\n')
-        self.commit()
-        self.retry()
-        rf = self.retry_record()["retried_from"]
-        self.assertEqual(rf["rerun_scenarios"], [{"name": SECOND, "reason": "changed"}])
-        self.assertEqual(rf["carried_scenarios"], [LINT])
-        self.assertNotIn("plugin eval", self.calls()[mark:])
+    def test_retry_is_an_alias_of_the_default_run(self) -> None:
+        self.go(code=1, FAKE_SCENARIO_FAIL=LINT)
+        proc = self.go("--retry")
+        self.assertIn("--retry is an alias of the default run", proc.stdout)
+        _, rec = self.newest()
+        self.assertEqual(rec["mode"], "scoped")
+        self.assertEqual(self.ran(rec), [LINT])
+        for key in ("retried_from", "retry_cost_usd"):
+            self.assertNotIn(key, rec)
 
-    def test_untracked_file_in_a_scenario_counts_as_changed(self) -> None:
-        self.first_run()
-        write(self.project / f"scenarios/{SECOND}/fixture.yaml", "x: 1\n")
-        self.retry()
-        self.assertEqual(self.retry_record()["retried_from"]["rerun_scenarios"],
-                         [{"name": SECOND, "reason": "changed"}])
-
-    def test_new_scenario_runs(self) -> None:
-        self.first_run()
-        write(self.project / "scenarios/rpcn-test__new/expect.toml", 'skill = "rpcn-test"\n')
-        self.commit()
-        self.retry()
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": "rpcn-test__new", "reason": "new"}])
-        self.assertEqual(rec["retried_from"]["carried_scenarios"], [LINT, SECOND])
-        self.assertEqual(len(rec["scenarios"]), 3)
-
-    def test_removed_scenario_is_dropped(self) -> None:
-        self.first_run()
-        shutil.rmtree(self.project / f"scenarios/{SECOND}")
-        self.commit()
-        self.retry()
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["dropped_scenarios"], [SECOND])
-        self.assertEqual(rec["retried_from"]["carried_scenarios"], [LINT])
-        self.assertEqual([r["name"] for r in rec["scenarios"]], [LINT])
-        self.assertAlmostEqual(rec["retry_cost_usd"], 0.0)
-
-    def test_wrong_trigger_case_reruns_with_case(self) -> None:
-        self.agg.write_text(json.dumps(aggregate(fail_cases=2, runs=2)))  # accuracy 12/14: the gate fails
-        mark = self.first_run(1)
-        self.agg.write_text(json.dumps(aggregate(runs=2)))
-        write(self.repo / "evals" / POSITIVES[3] / "prompt.md", "edited\n")  # a changed case folder
-        self.retry()
-        later = self.calls()[mark:]
-        self.assertEqual(later.count("plugin eval"), 3)
-        for i in (0, 1, 3):
-            self.assertIn(f"--case {POSITIVES[i]} --json", later)
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["rerun_trigger_cases"],
-                         [{"name": POSITIVES[0], "reason": "failed"},
-                          {"name": POSITIVES[1], "reason": "failed"},
-                          {"name": POSITIVES[3], "reason": "changed"}])
-        self.assertEqual(len(rec["retried_from"]["carried_trigger_cases"]), 11)
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [])
-        self.assertTrue(rec["trigger"]["ok"])
-        self.assertEqual(rec["trigger"]["runs_total"], 28)
-        self.assertAlmostEqual(rec["retry_cost_usd"], 3 * 0.5)
-        self.assertAlmostEqual(rec["cost_usd"], 3.0 + 3 * 0.5 + 1.0)
-        self.assertTrue(rec["passed"])
-
-    def ungated(self) -> None:
-        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'skill = "rpcn-explain"\ngate = false\n')
-
-    def test_failed_ungated_scenario_is_carried_not_rerun(self) -> None:
-        self.ungated()
-        self.commit("ungated")
-        # the earlier run failed on a gated scenario, and the ungated one failed too
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        old = json.loads((self.project / "runs/t1/results.json").read_text())
-        for e in old["scenarios"]:  # FAKE_SCENARIO_FAIL takes one name: fail the ungated one by hand
-            if e["name"] == UNGATED:
-                for r in e["runs"]:
-                    r["passed"] = False
-                e["passed"], e["pass_count"] = False, 0
-        (self.project / "runs/t1/results.json").write_text(json.dumps(old))
-        self.retry()
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": LINT, "reason": "failed"}])
-        self.assertEqual(rec["retried_from"]["carried_scenarios"], [SECOND, UNGATED])
-        self.assertTrue(rec["passed"])
-        by = {r["name"]: r for r in rec["scenarios"]}
-        self.assertEqual(by[UNGATED], {"name": UNGATED, "result": "FAIL", "runs": 2, "passed": 0, "gate": False})
-
-    def test_changed_or_new_ungated_scenario_reruns(self) -> None:
-        self.first_run()
-        self.ungated()
-        self.commit("new ungated")
-        self.retry()
-        self.assertEqual(self.retry_record()["retried_from"]["rerun_scenarios"],
-                         [{"name": UNGATED, "reason": "new"}])
-        for path in self.records():
-            if ".failed-" not in path.name:
-                path.unlink()
-        write(self.project / f"scenarios/{UNGATED}/expect.toml",
-              'skill = "rpcn-explain"\ngate = false\n# reworded\n')
-        self.commit("changed ungated")
-        self.retry()
-        recs = [json.loads(p.read_text()) for p in self.records()]
-        rerun = [r["retried_from"]["rerun_scenarios"] for r in recs if r.get("mode") == "retry"]
-        self.assertEqual(rerun, [[{"name": UNGATED, "reason": "changed"}]])
-
-    def test_comparison_scenario_always_reruns_whole(self) -> None:
-        self.first_run(0, "--with-compare")  # it passed, and still re-runs
-        self.retry(0, "--with-compare")
-        resume = sorted(self.state_dir().glob("retry-*"))[0]
-        pruned = json.loads((resume / "results.json").read_text())
-        self.assertNotIn(COMPARE, [e["name"] for e in pruned["scenarios"]])
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": COMPARE, "reason": "comparison"}])
-        self.assertEqual(rec["retried_from"]["carried_scenarios"], [LINT, SECOND])
+    def test_ungated_and_comparison_scenarios_always_run_and_never_count(self) -> None:
+        write(self.project / f"scenarios/{UNGATED}/expect.toml", 'install = ["rpcn-test"]\ngate = false\n')
+        self.go("--with-compare")
+        self.go("--with-compare", FAKE_SCENARIO_FAIL=UNGATED)
+        _, rec = self.newest()
+        self.assertEqual(rec["ran"], [{"name": COMPARE, "reason": "comparison: never carried"},
+                                      {"name": UNGATED, "reason": "ungated: runs every time"}])
+        self.assertEqual(sorted(self.carried(rec)), sorted(GATED))
+        self.assertTrue(rec["passed"])  # a failed ungated run never decides the record
+        self.assertEqual(rec["covers"], eval_record.skill_hashes(self.repo))
         self.assertEqual(rec["compare"], {COMPARE: "ours"})
-        self.assertAlmostEqual(rec["retry_cost_usd"], 0.5 + 0.1 + 0.5)  # ours, bare, judge
+        # coverage never counts an ungated or comparison scenario, even with no row for it
+        ctx = {"runs": 2, "skill_hashes": {"rpcn-test": "h"}, "info": {
+            LINT: {"install": ["rpcn-test"], "gate": True, "compare": False},
+            UNGATED: {"install": ["rpcn-test"], "gate": False, "compare": False},
+            COMPARE: {"install": ["rpcn-test"], "gate": True, "compare": True}}}
+        rows = [{"name": LINT, "result": "PASS", "runs": 2, "passed": 2}]
+        self.assertEqual(run_evals_mod.coverage(rows, ctx), ({"rpcn-test": "h"}, []))
+        self.assertEqual(run_evals_mod.coverage([], ctx), ({}, ["rpcn-test"]))
+        # a skill no gated scenario installs is covered vacuously
+        ctx["skill_hashes"]["rpcn-explain"] = "e"
+        self.assertEqual(run_evals_mod.coverage(rows, ctx)[0], {"rpcn-explain": "e", "rpcn-test": "h"})
 
-    def test_runner_changed_refuses(self) -> None:
-        self.first_run()
-        write(self.project / "run_scenarios.py", FAKE_RUNNER + "# changed\n")
-        self.commit()
+    def test_full_runs_everything_and_carries_nothing(self) -> None:
+        self.go()
         mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark,
-                            "the runner (run_scenarios.py) changed since")
-        self.assertIn("runner_tests", self.calls()[mark:])  # only the free runner tests ran
+        self.go("--full")
+        _, rec = self.newest()
+        self.assertEqual(rec["mode"], "full")
+        self.assertEqual(self.ran(rec), GATED)
+        self.assertEqual({r["reason"] for r in rec["ran"]}, {"--full"})
+        self.assertIsNone(rec["compare"])  # --full does not imply --with-compare
+        self.assertNotIn(COMPARE, self.calls()[mark:])
 
-    def test_arms_changed_refuses(self) -> None:
-        self.first_run()
-        write(self.project / "arms.toml", "# arms, edited\n")
-        self.commit()
+    def test_plan_prints_the_lists_and_starts_no_session(self) -> None:
+        self.go()
+        first, _ = self.newest()
+        self.edit_skill("rpcn-test")
+        before = sorted(p.name for p in self.records())
         mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "the runner (arms.toml) changed since")
-
-    def test_earlier_run_with_tracked_changes_refuses(self) -> None:
-        write(self.project / f"scenarios/{SECOND}/expect.toml", 'skill = "rpcn-test"\n# uncommitted\n')
-        self.first_run()  # ran on an uncommitted edit
-        self.commit()
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark,
-                            f"the earlier run had tracked changes in the test project (scenarios/{SECOND}/expect.toml)")
-
-    def test_untracked_nested_file_counts_as_changed_even_if_there_before(self) -> None:
-        write(self.project / f"scenarios/{SECOND}/fixtures/in.yaml", "x: 1\n")  # nested, already untracked
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        self.retry()
-        self.assertEqual(self.retry_record()["retried_from"]["rerun_scenarios"],
-                         [{"name": LINT, "reason": "failed"}, {"name": SECOND, "reason": "changed"}])
-
-    def test_passing_record_refuses(self) -> None:
-        proc = self.run_evals()
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        passing = self.only_record_path()
-        before = passing.read_text()
-        mark = len(self.calls())
-        proc = self.run_evals("--retry")
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn(f"a passing record already exists for skills hash {passing.name[11:23]} "
-                      f"(evals/results/{passing.name}); nothing to retry", proc.stdout)
+        proc = self.go("--plan")
+        out = proc.stdout
+        self.assertIn("] plan: trigger suite: 14 case(s) x 2 run(s), every time", out)
+        self.assertIn("] plan: run 2 scenario(s):", out)
+        self.assertIn(f"] plan:   {LINT} (skill changed: rpcn-test)", out)
+        self.assertIn("] plan: carry 2 scenario(s):", out)
+        self.assertIn(f"] plan:   {AUTHOR} from {self.rel(first)}", out)
+        self.assertIn("] plan: estimate: 2 scenario(s) x 2 run(s) = 4 scenario run(s), plus the trigger suite; "
+                      "mode scoped", out)
         later = self.calls()[mark:]
         self.assertNotIn("plugin eval", later)
         self.assertNotIn("run_scenarios", later)
-        self.assertEqual(passing.read_text(), before)
+        self.assertEqual(sorted(p.name for p in self.records()), before)
+        state = self.repo / "evals/results/.resume" / eval_record.skills_hash(self.repo)[:12]
+        self.assertFalse(state.exists())  # no state written
 
-    def test_later_retry_after_an_interrupted_one_uses_its_saved_state(self) -> None:
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        proc = self.run_evals("--retry", FAKE_SCENARIO_INTERRUPT="1")
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        proc = self.retry()
-        self.assertIn("has no finished runs folder; using the earlier state in retry-", proc.stdout)
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["runs_dir"], "runs/t1")
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": LINT, "reason": "failed"}])
-        self.assertTrue(rec["passed"])
-
-    def test_carried_trigger_cost_subtracts_the_rerun_cases(self) -> None:
-        def priced(data: dict) -> dict:
-            for case in data["cases"]:
-                for r in case["arms"]["with"]:
-                    r["costUsd"] = 0.1
-            data["costUsd"] = 2.8  # 14 cases x 2 runs x 0.1
-            return data
-        self.agg.write_text(json.dumps(priced(aggregate(fail_cases=2, runs=2))))
-        self.first_run(1)
-        self.agg.write_text(json.dumps(priced(aggregate(runs=2))))
-        self.retry()
-        rec = self.retry_record()
-        self.assertEqual(len(rec["retried_from"]["rerun_trigger_cases"]), 2)
-        # carried trigger 2.8 - 2 cases x 0.2, re-run 2 x 0.5 (the fake's --case cost), scenarios 4 x 0.25 carried
-        self.assertAlmostEqual(rec["cost_usd"], 2.4 + 1.0 + 1.0)
-        self.assertAlmostEqual(rec["retry_cost_usd"], 1.0)
-
-    def test_other_skills_claude_or_pins_refuse_by_name(self) -> None:
-        self.first_run()
-        cases = [
-            ((), {"FAKE_CLAUDE_VERSION": "10.0.0 (Claude Code)"}, "Claude version differs"),
-            (("--runs", "3"), {}, "--runs differs (saved 2, now 3)"),
-            (("--with-compare",), {}, "--with-compare differs (saved False, now True)"),
-        ]
-        for extra, env, needle in cases:
-            with self.subTest(needle=needle):
+    def test_a_file_directly_under_skills_refuses_the_run_and_fails_the_check(self) -> None:
+        write(self.repo / "skills/x.md", "stray\n")
+        for extra in ((), ("--plan",)):
+            with self.subTest(extra=extra):
                 mark = len(self.calls())
-                self.assert_refused(self.run_evals("--retry", *extra, **env), mark, needle)
-        pins = self.repo / "tools/rpcn_versions.txt"
-        pins.write_text(pins.read_text() + "# moved\n")
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "tools/rpcn_versions.txt differs")
-
-    def test_full_skills_hash_mismatch_refuses(self) -> None:
-        self.first_run()
-        path = self.state_dir() / "state.json"
-        st = json.loads(path.read_text())
-        st["skills_hash"] = st["skills_hash"][:12] + "0" * 52
-        path.write_text(json.dumps(st))
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "skills hash differs")
-
-    def test_other_skills_hash_has_no_earlier_run(self) -> None:
-        self.first_run()
-        write(self.repo / "skills/rpcn-test/SKILL.md", "---\nname: rpcn-test\n---\nbody 2\n")
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "no earlier run to retry")
-
-    def test_no_state_refuses(self) -> None:
-        self.assert_refused(self.run_evals("--retry"), 0, "no earlier run to retry")
+                self.assert_refused(self.run_evals(*extra), mark, "skills/x.md")
         self.assertEqual(self.records(), [])
+        out = json.loads(run(["uv", "run", str(CHECK), "--root", str(self.repo)]).stdout)
+        self.assertIn("skills/x.md", out["reason"])
+        self.assertEqual(self.check_code(), 1)
 
-    def test_tracked_changes_refuse(self) -> None:
-        self.first_run()
-        write(self.project / f"scenarios/{SECOND}/expect.toml", 'skill = "rpcn-test"\n# not committed\n')
+    def test_a_scenario_with_no_install_list_refuses(self) -> None:
+        write(self.project / f"scenarios/{NEW}/expect.toml", 'skill = "rpcn-design"\n')
+        self.assert_refused(self.run_evals(), 0, f"scenarios/{NEW}/expect.toml has no `install` list")
+
+    def test_same_day_scoped_and_full_records_have_distinct_names(self) -> None:
+        self.go()
+        self.edit_skill("rpcn-test")
+        self.go()
+        scoped, _ = self.newest()
+        self.go("--full")
+        full, _ = self.newest()
+        self.assertEqual(scoped.name.replace("-scoped.json", "-full.json"), full.name)
+        self.assertTrue(scoped.is_file())
+        self.assertEqual(self.check_code(), 0)
+
+    def test_a_carried_row_keeps_the_record_it_first_ran_in(self) -> None:
+        self.go()
+        first, _ = self.newest()
+        self.edit_skill("rpcn-test")
+        self.go()
+        self.edit_skill("rpcn-test")
+        self.go()
+        _, rec = self.newest()
+        self.assertEqual(self.carried(rec), {AUTHOR: self.rel(first), CHAIN: self.rel(first)})
+
+    def test_resume_of_a_scoped_run_keeps_its_plan(self) -> None:
+        self.go()
+        first, _ = self.newest()
+        self.edit_skill("rpcn-test")
+        self.go(code=2, FAKE_SCENARIO_INTERRUPT="1")
         mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark,
-                            f"tracked changes (scenarios/{SECOND}/expect.toml)")
-
-    def test_incomplete_earlier_run_refuses(self) -> None:
-        proc = self.run_evals(FAKE_SCENARIO_INTERRUPT="1")
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "results.json is incomplete",
-                            "finish it with --resume")
-
-    def test_missing_results_json_refuses(self) -> None:
-        self.first_run()
-        (self.project / "runs/t1/results.json").unlink()
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "results.json is missing")
-
-    def test_old_state_without_claude_version_or_pins(self) -> None:
-        """A state from before story 13 (like 98bb0091aed5): the Claude version
-        comes from the earlier record, the pins from this repo at its git_head."""
-        git_init(self.repo)
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        failed = self.only_record_path()
-        path = self.state_dir() / "state.json"
-        st = json.loads(path.read_text())
-        for key in ("claude_version", "rpcn_versions_sha256", "git_head", "record"):
-            del st[key]
-        path.write_text(json.dumps(st))
-        self.retry()
-        self.assertEqual(self.retry_record()["retried_from"]["record"], failed.relative_to(self.repo).as_posix())
-        # and a pins edit since that head is still seen
-        for p in self.records():
-            p.unlink()
-        st2 = json.loads(path.read_text())
-        for key in ("claude_version", "rpcn_versions_sha256", "record"):
-            del st2[key]
-        path.write_text(json.dumps(st2))
-        pins = self.repo / "tools/rpcn_versions.txt"
-        pins.write_text(pins.read_text() + "# moved\n")
-        mark = len(self.calls())
-        self.assert_refused(self.run_evals("--retry"), mark, "the earlier run's Claude version is unknown",
-                            "tools/rpcn_versions.txt differs")
-
-    def test_retry_after_retry_carries_everything(self) -> None:
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        self.retry()
-        mark = len(self.calls())
-        for p in self.records():
-            p.unlink()
-        self.retry()
-        later = self.calls()[mark:]
-        self.assertNotIn("plugin eval", later)
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["runs_dir"], "runs/t2")
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [])
-        self.assertAlmostEqual(rec["retry_cost_usd"], 0.0)
-        self.assertAlmostEqual(rec["cost_usd"], 4.0)
-
-    def test_interrupted_retry_resumes_as_a_retry(self) -> None:
-        self.first_run(1, FAKE_SCENARIO_FAIL=LINT)
-        failed = self.records()
-        proc = self.run_evals("--retry", FAKE_SCENARIO_INTERRUPT="1")
-        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertEqual(self.records(), failed)
-        proc = self.run_evals("--resume")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        rec = self.retry_record()
-        self.assertEqual(rec["retried_from"]["rerun_scenarios"], [{"name": LINT, "reason": "failed"}])
-        # LINT's first new run (the fake runner, unlike the real one, saves an
-        # entry only once it reaches it, so SECOND's carried runs weren't saved)
+        self.go("--resume")
+        _, rec = self.newest()
+        self.assertEqual(rec["mode"], "scoped")
+        self.assertEqual(self.ran(rec), [LINT, SECOND])
+        self.assertEqual(self.carried(rec), {AUTHOR: self.rel(first), CHAIN: self.rel(first)})
         self.assertEqual(rec["resumed"]["scenario_runs"], 1)
-        self.assertAlmostEqual(rec["retry_cost_usd"], 0.5)
+        [call] = self.scenario_calls(mark)
+        self.assertIn("--resume ", call)
+        self.assertTrue(call.endswith(f"--scenario {LINT} --scenario {SECOND}"), call)
 
-    def test_no_flag_is_a_full_run(self) -> None:
-        proc = self.run_evals()
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        rec = self.only_record()
-        self.assertEqual(rec["mode"], "full")
-        for key in ("retried_from", "retry_cost_usd"):
-            self.assertNotIn(key, rec)
-        st = json.loads((self.state_dir() / "state.json").read_text())
-        self.assertEqual(st["claude_version"], "9.9.9 (Claude Code)")
-        self.assertEqual(st["rpcn_versions_sha256"],
-                         hashlib.sha256((self.repo / "tools/rpcn_versions.txt").read_bytes()).hexdigest())
-        self.assertEqual(st["record"], self.only_record_path().relative_to(self.repo).as_posix())
-        self.assertEqual(list(self.state_dir().glob("retry-*")), [])
-
-    def test_retry_and_resume_exclude_each_other(self) -> None:
-        proc = self.run_evals("--retry", "--resume")
-        self.assertEqual(proc.returncode, 2)
-        self.assertIn("not allowed with argument", proc.stderr)
+    def test_mode_flags_exclude_each_other(self) -> None:
+        for extra in (("--retry", "--resume"), ("--full", "--resume"), ("--full", "--retry"),
+                      ("--plan", "--resume")):
+            with self.subTest(extra=extra):
+                proc = self.run_evals(*extra)
+                self.assertEqual(proc.returncode, 2)
+                self.assertIn("not allowed with", proc.stderr)
         self.assertEqual(self.calls(), "")
 
-    def test_help_describes_retry_and_the_full_default(self) -> None:
+    def test_help_describes_the_scoped_default_full_and_plan(self) -> None:
         proc = run(["uv", "run", str(RUN_EVALS), "--help"])
         self.assertEqual(proc.returncode, 0)
         text = " ".join(proc.stdout.split())
-        self.assertIn("--retry", text)
-        self.assertIn("Without --resume or --retry every case and scenario runs (a full record)", text)
+        for needle in ("By default (a scoped run)", "--full run every scenario and carry nothing",
+                       "--plan print the trigger suite", "--retry an alias of the default scoped run"):
+            self.assertIn(needle, text)
 
 
 if __name__ == "__main__":

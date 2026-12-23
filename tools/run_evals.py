@@ -1,45 +1,87 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = []
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
 # ///
-"""Run every eval for the current skill content and write the eval record (R12, AD-14).
+"""Run the evals the current skill content needs and write the eval record (R12, AD-13, AD-14).
 
 Steps, in order, one progress line each (`[run_evals +<s>s] ...`); each child's
 own output passes through live:
 
-  0. in the test project: uv run tests/test_run_scenarios.py (the runner's
-         own unit tests, free); a failure stops the run before any paid step
-  1. the skills hash (tools/eval_record.py)
+  0. refusals, before any paid step (exit 2, naming the problem): a file
+         directly under skills/ (in no skill folder); `sync_shared --check`
+         drift (run `uv run tools/sync_shared.py`); in the test project, the
+         runner's own unit tests (uv run tests/test_run_scenarios.py, free);
+         a missing pinned binary; an expect.toml with no `install` list
+  1. the skills hashes (tools/eval_record.py): the whole hash, one per skill
+         and the descriptions hash; and the plan (below)
   2. claude plugin eval . --ablation none --runs <n> --tag trigger
          --no-publish --trust-plugin --concurrency <c> --json <state>/trigger.json
+         (the whole trigger suite, every time: routing depends on every description)
   3. uv run tools/eval_gate.py <state>/trigger.json --cases-dir <this repo>/evals
   4. in the test project: uv run run_scenarios.py --source local:<this repo>
-         --runs <n> --jobs <j> --scenario <s>... for every scenario that is not a
-         comparison ([compare] enabled = true in expect.toml), plus the
-         comparison scenarios with --with-compare (about +$12)
+         --runs <n> --jobs <j> --scenario <s>... for the plan's run list only
+
+The plan (AD-13 Valid pass, What a record runs). A scenario's pass is valid
+while its whole key is unchanged: the hash of each skill in its expect.toml
+`install` list, the hash of its folder in the test project (git-trackable
+files, or a walk outside git, as the skills hash), the runner hash
+(run_scenarios.py and arms.toml), the pins hash (tools/rpcn_versions.txt) and
+--runs. By default (no mode flag) a run:
+
+  - runs every gated scenario with no valid pass in any schema-2 record in
+    evals/results/ (failed ones, `*.failed-*.json`, included): a new or
+    changed scenario, one that installs a changed skill (so a chain or an
+    `npx_*` scenario runs when any skill it installs changed), one that
+    failed, or every one when the runner, the pins or --runs changed;
+  - runs every ungated scenario (`gate = false`) and, with --with-compare,
+    every comparison scenario (`[compare] enabled = true`), every time;
+  - carries every other scenario's valid pass into the record, its row
+    naming the record it came from (`carried_from`, the record it first ran
+    in when that row was itself carried).
+
+--full runs every scenario and carries nothing; it does not imply
+--with-compare. --retry is an alias of the default run (a failed scenario has
+no valid pass, so it re-runs). --plan prints the trigger suite, the run list
+(each with its reason), the carried list (each with its source) and the
+estimated scenario runs, after the same refusals as a run, and starts no
+session and writes no state.
 
 Then it re-checks the skills hash and writes
-`evals/results/<YYYY-MM-DD>-<skills-hash12>.json` when the run passed, or
-`evals/results/<YYYY-MM-DD>-<skills-hash12>.failed-<HHMMSS>.json` when it did
-not (the check ignores that name, so a failed re-run never replaces a passing
-record):
+`evals/results/<YYYY-MM-DD>-<skills-hash12>-<mode>.json` when the run passed,
+or `...-<mode>.failed-<HHMMSS>.json` when it did not (the check ignores that
+name, so a failed re-run never replaces a passing record). `mode` is `full`
+when nothing was carried, else `scoped`; a scoped record never counts as full
+(tools/release.py needs a full one). Schema 2:
 
-  {"schema": 1, "skills_hash", "date", "git_head", "dirty", "plugin_version",
-   "claude_version", "trigger": <gate JSON>,
-   "scenarios": [{"name", "result": "PASS"|"FAIL", "runs", "passed"[, "gate": false]}],
+  {"schema": 2, "mode", "skills_hash", "skill_hashes": {<skill>: <hash>},
+   "descriptions_hash", "date", "git_head", "dirty", "plugin_version",
+   "claude_version", "test_project_head", "test_project_dirty",
+   "runner_hash", "runner_files": {<file>: <sha256>|null}, "pins_hash", "runs",
+   "trigger": <gate JSON>,
+   "scenarios": [{"name", "result": "PASS"|"FAIL", "runs", "passed"[, "gate": false],
+                  "install", "skill_hashes", "folder_hash"[, "carried_from"]}],
+   "ran": [{"name", "reason"}], "covers": {<skill>: <hash>}, "uncovered": [<skill>],
    "compare": {<scenario>: <winner>} | null, "passed": bool, "cost_usd"}
 
-plus "mode": "full" (every case and scenario ran in this run, or in the
-run it resumed) or "retry" (see Retry below); on a resumed run only,
-"resumed": {"state_dir", "runs_dir", "trigger_cases", "scenario_runs"} (the
-state folder, the earlier runs folder whose finished runs were reused or
-null, and how many trigger cases and scenario runs were reused); and on a
-retry only, "retried_from" and "retry_cost_usd" (what the re-runs cost;
-cost_usd stays the total of every run the record counts, carried ones too).
+plus, on a resumed run only, "resumed": {"state_dir", "runs_dir",
+"trigger_cases", "scenario_runs"}. `cost_usd` is what this run cost; carried
+rows add nothing.
+
+Coverage (AD-13). A record covers a skill when every gated, non-comparison
+scenario that installs it has a valid pass in the record (run now and passed
+at --runs, or carried); a skill no gated scenario installs is covered
+vacuously. The top-level `passed` is true only when the gate is ok, the
+record covers every skill, every gated scenario row passed, and the
+scenario run (when anything ran) exited 0 with top-level `passed` true and
+no crashed comparison arm. A scenario with `gate = false` has `"gate":
+false` on its row: run and recorded, but never deciding the record. The
+record is written even when it fails. A record can pass only with --runs >= 2
+(eval_gate requires 2 runs per case); fewer is a smoke run.
 
 Resume. Every run keeps its state in `evals/results/.resume/<skills-hash12>/`
-(gitignored): `state.json` (written atomically) and the trigger JSON. With
---resume the run continues the last run for the current skills hash, reusing
+(gitignored): `state.json` (written atomically, with the plan: the run list
+and the carried rows) and the trigger JSON. With --resume the run continues
+the last run for the current skills hash with the plan it saved, reusing
 only work that is provably the same, passed or failed alike:
 
   - each trigger case with --runs complete runs (every run has its grader
@@ -53,75 +95,30 @@ only work that is provably the same, passed or failed alike:
 It refuses (exit 2, naming each mismatch, before any paid step) when the full
 skills hash, the test project's HEAD or `git status --porcelain`, --runs,
 --with-compare, the scenario list, the trigger case list or any trigger
-case's files (a hash per case folder) differ from the
-saved state, when no state exists for this hash, or when the earlier
-results.json is unreadable. It never silently starts over. Without --resume a
-run starts fresh and overwrites the state.
-
-Retry. With --retry (not with --resume) a run after a finished one for the
-same skills hash re-runs only what failed or changed since, and carries the
-rest over:
-
-  - scenarios with a failed run (`failed`), scenarios whose folder changed in
-    the test project's git since the earlier run's HEAD
-    (`git diff --name-only <old head> HEAD -- scenarios/`), or that has any
-    untracked file in its folder (`changed`), every comparison scenario, whole
-    (`comparison`), and scenarios the earlier run did not have (`new`); a
-    scenario since removed is dropped. The earlier results.json, without the
-    scenarios to re-run, is copied to `<state>/retry-<stamp>/results.json`
-    (with the state.json and trigger JSON it carries from) and handed to
-    run_scenarios.py --resume. When an interrupted retry left a state with no
-    finished runs folder, the state saved in the newest retry-<stamp>/ is
-    used.
-  - trigger cases with a failed or unfinished run (`failed`), whose
-    evals/<case>/ files changed (`changed`), or new (`new`): one
-    `claude plugin eval --case <name>` each, merged with the carried cases.
-
-It refuses (exit 2, naming each, before any paid step) when there is no state
-for this skills hash, when a passing record already exists for it, when the
-full skills hash, --runs, --with-compare, the `claude --version`,
-tools/rpcn_versions.txt, or the test project's run_scenarios.py or arms.toml
-differ from the earlier run, when the test project has tracked changes now or
-had them in the earlier run (untracked files are ignored), when the earlier
-results.json is missing or incomplete, or when the saved trigger JSON is
-missing or unreadable (an incomplete trigger case in it just re-runs). The record has "mode": "retry" and "retried_from": {"record",
-"runs_dir", "test_project_head", "carried_scenarios", "rerun_scenarios"
-([{"name", "reason"}]), "dropped_scenarios", "carried_trigger_cases",
-"rerun_trigger_cases"}. eval_record_check.py accepts a retry record;
-tools/release.py does not: a release needs a full record. Old runs folders and
-state are never deleted.
-
-`scenarios[].runs` is the number of runs and `scenarios[].passed` the number
-that passed. A scenario with `gate = false` in its expect.toml has
-`"gate": false` on its row: it is run and recorded, but never decides the
-record. The top-level `passed` is true only when the gate is ok, every
-gated scenario passed, and run_scenarios.py exited 0 with top-level `passed`
-true (the runner ignores ungated scenarios too) and no crashed comparison
-arm. A --retry re-runs an ungated scenario only when it is changed or new,
-never because it failed. The record is written even when it fails. A record
-can pass only with --runs >= 2 (eval_gate requires 2 runs per case); fewer is
-a smoke run.
+case's files (a hash per case folder) differ from the saved state, when no
+state exists for this hash, or when the earlier results.json is unreadable.
+It never silently starts over. Without --resume a run starts fresh and
+overwrites the state.
 
 Exit codes:
-  0  passed
+  0  passed (or --plan printed)
   1  not passed (the record is still written)
-  2  setup error, no record: no `claude` or `uv`, a missing test project,
-     the test project's own tests failed, the trigger eval wrote no result,
-     eval_gate exited 2 (a suite problem, such as a missing or extra case), run_scenarios.py reported a setup
-     error, the skills hash changed while the run was in progress, or
-     --resume could not resume (no state, a mismatch, an unreadable results.json),
-     or --retry could not carry runs over (see Retry)
+  2  setup error, no record: a refusal in step 0, no `claude` or `uv`, a
+     missing test project, the trigger eval wrote no result, eval_gate exited
+     2 (a suite problem, such as a missing or extra case), run_scenarios.py
+     reported a setup error, the skills hash changed while the run was in
+     progress, or --resume could not resume (no state, a mismatch, an
+     unreadable results.json)
   130 interrupted (Ctrl-C), no record; a running run_scenarios.py is
      sent SIGINT and terminated if it does not exit within 15 s
 
-A default run costs about $6.40 (trigger suite ~$3.50, scenarios ~$2.90).
 Sessions run in parallel: --concurrency (default 4) trigger sessions at once,
 then --jobs (default 4) scenario runs at once; the stages stay in order and
 comparison scenarios still run one at a time. All sessions share one account
-rate limit. --concurrency 1 --jobs 1 is the old sequential run (about 58 min).
+rate limit. --concurrency 1 --jobs 1 is the old sequential run.
 
 Run: uv run tools/run_evals.py [--test-project ../rpcn-test-skills] [--runs 2] [--with-compare]
-                               [--concurrency 4] [--jobs 4] [--resume | --retry]
+                               [--concurrency 4] [--jobs 4] [--resume | --full | --retry] [--plan]
 """
 
 from __future__ import annotations
@@ -136,12 +133,14 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 from datetime import date, datetime
 from pathlib import Path
 
 import eval_gate
 import eval_record
 import fetch_rpcn
+import sync_shared
 
 TOOLS_DIR = Path(__file__).resolve().parent
 DEFAULT_PARALLEL = 4  # default --concurrency and --jobs
@@ -160,22 +159,17 @@ def say(msg: str) -> None:
     print(f"[run_evals +{time.monotonic() - START:.0f}s] {msg}", flush=True)
 
 
+def read_expect(expect: Path) -> dict:
+    """The parsed expect.toml; SetupError naming it when it is unreadable or not TOML."""
+    try:
+        return tomllib.loads(expect.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise SetupError(f"cannot read {expect}: {exc}")
+
+
 def is_compare(expect: Path) -> bool:
     """True when expect.toml sets [compare] enabled = true."""
-    text = expect.read_text(encoding="utf-8")
-    try:
-        import tomllib  # Python >= 3.11
-    except ModuleNotFoundError:
-        section = None
-        for line in text.splitlines():
-            line = line.split("#", 1)[0].strip()
-            if line.startswith("["):
-                section = line.strip("[]").strip()
-            elif section == "compare" and re.fullmatch(r"enabled\s*=\s*true", line):
-                return True
-        return False
-    data = tomllib.loads(text)
-    compare = data.get("compare")
+    compare = read_expect(expect).get("compare")
     return isinstance(compare, dict) and compare.get("enabled") is True
 
 
@@ -185,6 +179,35 @@ def list_scenarios(project: Path, with_compare: bool) -> list[str]:
         if with_compare or not is_compare(expect):
             names.append(expect.parent.name)
     return names
+
+
+def scenario_info(project: Path, names: list[str]) -> dict[str, dict]:
+    """{name: {"install": [skill...], "gate": bool, "compare": bool}} from each
+    expect.toml (`gate` defaults to true, as in run_scenarios.py). SetupError
+    when a scenario has no non-empty `install` list of names."""
+    out = {}
+    for name in names:
+        expect = project / "scenarios" / name / "expect.toml"
+        data = read_expect(expect)
+        install = data.get("install")
+        if not (isinstance(install, list) and install and all(isinstance(s, str) and s for s in install)):
+            raise SetupError(f"scenarios/{name}/expect.toml has no `install` list of skill names")
+        compare = data.get("compare")
+        out[name] = {"install": list(install), "gate": data.get("gate", True) is not False,
+                     "compare": isinstance(compare, dict) and compare.get("enabled") is True}
+    return out
+
+
+def folder_hashes(project: Path, names: list[str]) -> dict[str, str]:
+    """{name: the hash of scenarios/<name>/ in the test project}: the skills
+    hash's formula over the folder's git-trackable files (a walk outside git),
+    with test-project-relative paths."""
+    by: dict[str, list[str]] = {n: [] for n in names}
+    for rel in eval_record.tree_files(project, "scenarios"):
+        parts = rel.split("/")
+        if len(parts) >= 3 and parts[1] in by:
+            by[parts[1]].append(rel)
+    return {n: eval_record.hash_files(project, files) for n, files in by.items()}
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -577,33 +600,43 @@ def summarize(results: dict, names: list[str]) -> tuple[list[dict], dict, float]
     return rows, winners, cost
 
 
+HELP = """Run the evals the current skill content needs and write the eval record (R12, AD-13, AD-14).
+By default (a scoped run) the whole trigger suite runs, and of the scenarios only the gated ones
+with no valid pass (new, changed, failed, installing a changed skill, or all of them when the runner,
+pins or --runs changed), every ungated one and, with --with-compare, every comparison one; every
+other valid pass is carried from the records in evals/results/. The record says mode: full when
+nothing was carried, else mode: scoped."""
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p = argparse.ArgumentParser(description=HELP)
     p.add_argument("--test-project", type=Path, default=None,
                    help="the rpcn-test-skills folder (default: ../rpcn-test-skills beside this repo)")
     p.add_argument("--runs", type=int, default=2, help="runs per trigger case and scenario (default 2); a record can pass "
                         "only with 2 or more, fewer is a smoke run that never passes")
     p.add_argument("--with-compare", action="store_true",
-                   help="also run the comparison (benchmark) scenarios, about +$12")
+                   help="also run the comparison (benchmark) scenarios, about +$12; they are never carried "
+                        "and never count toward coverage")
     p.add_argument("--concurrency", type=int, default=DEFAULT_PARALLEL,
                    help=f"trigger sessions at once, 1-{MAX_PARALLEL} (default %(default)s)")
     p.add_argument("--jobs", type=int, default=DEFAULT_PARALLEL,
                    help=f"scenario runs at once, 1-{MAX_PARALLEL} (default %(default)s); "
                         "comparison scenarios always run one at a time")
-    again = p.add_mutually_exclusive_group()
-    again.add_argument("--resume", action="store_true",
-                       help="continue the last run for the current skills hash: reuse its complete "
-                            "trigger cases and finished scenario runs (passed or failed), run the rest; "
-                            "exit 2 when anything that decides the result differs")
-    again.add_argument("--retry", action="store_true",
-                       help="after a finished run for the current skills hash, re-run only its failed "
-                            "scenarios and trigger cases, the ones whose folders changed since (in the "
-                            "test project's git, or evals/<case>/) and new ones, carrying the passed rest "
-                            "over; the record says mode: retry and what was carried. A release needs a "
-                            "full record. Exit 2 when it can't carry safely (other skills, --runs, "
-                            "--with-compare, Claude version or pins, a changed run_scenarios.py, tracked "
-                            "changes in the test project, an incomplete earlier run, a passing record already there). Without --resume "
-                            "or --retry every case and scenario runs (a full record)")
+    p.add_argument("--plan", action="store_true",
+                   help="print the trigger suite, the scenarios a run would run (with reasons), the passes it "
+                        "would carry (with their source records) and the estimated scenario runs; refuses as "
+                        "a run would, and starts no session")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true",
+                      help="run every scenario and carry nothing (mode: full, what a release and an epic's "
+                           "close need); does not imply --with-compare")
+    mode.add_argument("--resume", action="store_true",
+                      help="continue the last run for the current skills hash with the plan it saved: reuse its "
+                           "complete trigger cases and finished scenario runs (passed or failed), run the rest; "
+                           "exit 2 when anything that decides the result differs")
+    mode.add_argument("--retry", action="store_true",
+                      help="an alias of the default scoped run, kept for habit: a failed scenario has no valid "
+                           "pass, so it re-runs")
     p.add_argument("--repo", type=Path, default=eval_record.REPO_ROOT, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if args.runs < 1:
@@ -611,6 +644,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     for flag in ("concurrency", "jobs"):
         if not 1 <= getattr(args, flag) <= MAX_PARALLEL:
             p.error(f"--{flag} must be from 1 to {MAX_PARALLEL}")
+    if args.plan and args.resume:
+        p.error("--plan is not allowed with --resume (a resume runs the plan it saved)")
     return args
 
 
@@ -628,6 +663,7 @@ MATCH_FIELDS = (
     ("scenarios", "scenario list"),
     ("trigger_cases", "trigger case list"),
     ("trigger_case_hashes", "trigger case files"),
+    ("rpcn_versions_sha256", "pins (tools/rpcn_versions.txt)"),
 )
 
 
@@ -669,7 +705,7 @@ def load_state(folder: Path, now: dict) -> dict:
 
 
 PINS_FILE = "tools/rpcn_versions.txt"
-FULL_RUN = "run a full record: uv run tools/run_evals.py"
+RUNNER_FILES = ("run_scenarios.py", "arms.toml")  # the runner hash covers both
 
 
 def sha256_or_none(data: bytes | None) -> str | None:
@@ -684,289 +720,157 @@ def pins_hash(root: Path) -> str | None:
         return None
 
 
-def pins_hash_at(root: Path, head: object) -> str | None:
-    """The sha256 of tools/rpcn_versions.txt at commit `head` of this repo."""
-    if not isinstance(head, str) or not head:
-        return None
-    try:
-        out = subprocess.run(["git", "-C", str(root), "show", f"{head}:{PINS_FILE}"],
-                             capture_output=True, check=False)
-    except OSError:
-        return None
-    return sha256_or_none(out.stdout) if out.returncode == 0 else None
+def runner_files(project: Path) -> dict[str, str | None]:
+    """{file: its sha256, or None when missing} for the runner files."""
+    out = {}
+    for name in RUNNER_FILES:
+        try:
+            out[name] = sha256_or_none((project / name).read_bytes())
+        except OSError:
+            out[name] = None
+    return out
 
 
-def earlier_record(root: Path, state: dict) -> Path | None:
-    """The record the saved state's run wrote: state["record"] when the state
-    names it, else the newest record (passed or failed) for the same full
-    skills hash written after the state's `started`."""
-    named = state.get("record")
-    if isinstance(named, str) and (root / named).is_file():
-        return root / named
-    full = state.get("skills_hash")
-    folder = eval_record.results_dir(root)
-    if not isinstance(full, str) or not folder.is_dir():
-        return None
-    try:
-        started = datetime.fromisoformat(str(state.get("started"))).timestamp()
-    except ValueError:
-        started = 0.0
-    prefix = full[:eval_record.PREFIX_LEN]
-    best = None
-    for path in folder.glob(f"*-{prefix}*.json"):
-        if not re.fullmatch(rf"\d{{4}}-\d\d-\d\d-{prefix}(\.failed-\d{{6}})?\.json", path.name):
-            continue
-        data = read_json(path)
-        mtime = path.stat().st_mtime
-        if isinstance(data, dict) and data.get("skills_hash") == full and mtime >= started:
-            if best is None or mtime > best[0]:
-                best = (mtime, path)
-    return best[1] if best else None
+def runner_hash(project: Path) -> str:
+    """The skills hash's formula over the runner files that exist."""
+    return eval_record.hash_files(project, [f for f in RUNNER_FILES if (project / f).is_file()])
 
 
-RUNNER_FILES = ("run_scenarios.py", "arms.toml")  # a change to either refuses a retry
-
-
-def runs_usable(state: dict) -> bool:
-    """The state's runs folder has a readable results.json with every one of
-    the state's scenarios finished at its --runs."""
-    runs_dir = state.get("runs_dir")
-    data = read_json(Path(runs_dir) / "results.json") if isinstance(runs_dir, str) else None
-    if not isinstance(data, dict) or not isinstance(data.get("scenarios"), list):
-        return False
-    entries = {e.get("name"): e for e in data["scenarios"] if isinstance(e, dict)}
-    return all(scenario_complete(entries.get(n), state.get("runs")) for n in state.get("scenarios") or [])
-
-
-def tracked_changes(status: str | None) -> list[str]:
-    """The paths of the `git status --porcelain` lines that are not untracked
-    files. (git() strips the output, so the first line may have lost its
-    leading space: the path is what follows the status letters.)"""
-    return [ln.split(None, 1)[-1] for ln in (status or "").splitlines()
-            if ln.strip() and not ln.startswith("??")]
-
-
-def scenario_complete(entry: object, runs: int) -> bool:
-    """A results.json entry with a verdict: a finished comparison, or all
-    `runs` runs with a passed/failed verdict each."""
-    if not isinstance(entry, dict) or not isinstance(entry.get("passed"), bool):
-        return False
-    comp = entry.get("comparison")
-    if isinstance(comp, dict):
-        return "winner" in comp
-    rs = entry.get("runs")
-    return (isinstance(rs, list) and len(rs) == runs
-            and all(isinstance(r, dict) and isinstance(r.get("passed"), bool) for r in rs))
-
-
-def scenario_failed(entry: dict) -> bool:
-    if entry.get("passed") is not True:
-        return True
-    if isinstance(entry.get("comparison"), dict):
-        return False
-    return any(r.get("passed") is not True for r in entry.get("runs") or [])
-
-
-def trigger_case_cost(case: dict) -> float:
-    arms = case.get("arms") if isinstance(case.get("arms"), dict) else {}
-    return sum(_num(r.get("costUsd")) + _num(r.get("judgeCostUsd"))
-               for rs in arms.values() if isinstance(rs, list) for r in rs if isinstance(r, dict))
-
-
-def plan_retry(root: Path, project: Path, folder: Path, now: dict) -> dict:
-    """What a --retry carries over and re-runs, from the saved state of the
-    last run for this skills hash; SetupError (exit 2) naming everything
-    that keeps it from carrying runs over safely. Runs nothing paid."""
-    path = folder / "state.json"
-    hash12 = now["skills_hash"][:eval_record.PREFIX_LEN]
-    if not path.is_file():
-        raise SetupError(f"no earlier run to retry for skills hash {hash12} (no {path}); {FULL_RUN}")
-    try:
-        passing = eval_record.find_passing(root, now["skills_hash"])
-    except eval_record.RecordError as exc:
-        raise SetupError(f"cannot retry: {exc}")
-    if passing is not None:
-        # a retry's record would take the same <date>-<hash12>.json name, and there is nothing to retry
-        raise SetupError(f"cannot retry: a passing record already exists for skills hash {hash12} "
-                         f"({passing.relative_to(root).as_posix()}); nothing to retry")
-    state = read_json(path)
-    if not isinstance(state, dict) or state.get("schema") != STATE_SCHEMA:
-        raise SetupError(f"cannot retry: {path} is unreadable or not schema {STATE_SCHEMA}; {FULL_RUN}")
-    trigger_path = folder / "trigger.json"
-    if not runs_usable(state):
-        # An interrupted retry left a state with no finished runs folder: fall back
-        # to the state it started from, saved in the newest retry-<stamp>/ folder.
-        for keep in sorted(folder.glob("retry-*/state.json"), key=lambda p: p.stat().st_mtime, reverse=True):
-            earlier = read_json(keep)
-            if isinstance(earlier, dict) and earlier.get("schema") == STATE_SCHEMA and runs_usable(earlier):
-                say(f"retry: {path.name} has no finished runs folder; using the earlier state in {keep.parent.name}/")
-                state, trigger_path = earlier, keep.parent / "trigger.json"
-                break
-    record_path = earlier_record(root, state)
-    old_record = read_json(record_path) if record_path else None
-    old_record = old_record if isinstance(old_record, dict) else {}
-
-    diffs: list[str] = []
-    for key, label in (("skills_hash", "skills hash"), ("runs", "--runs"), ("with_compare", "--with-compare")):
-        if state.get(key) != now[key]:
-            diffs.append(f"{label} differs (saved {_show(state.get(key))}, now {_show(now[key])})")
-    old_claude = state.get("claude_version") or old_record.get("claude_version")
-    if not old_claude:
-        diffs.append("the earlier run's Claude version is unknown (no claude_version in its state or record)")
-    elif old_claude != now["claude_version"]:
-        diffs.append(f"Claude version differs (saved {old_claude!r}, now {now['claude_version']!r})")
-    old_pins = state.get("rpcn_versions_sha256") or pins_hash_at(root, state.get("git_head")
-                                                                 or old_record.get("git_head"))
-    if old_pins is None:
-        diffs.append(f"the earlier run's {PINS_FILE} is unknown")
-    elif old_pins != now["rpcn_versions_sha256"]:
-        diffs.append(f"{PINS_FILE} differs (the binary pins)")
-    old_tracked = tracked_changes(state.get("test_project_status"))
-    if old_tracked:
-        diffs.append(f"the earlier run had tracked changes in the test project ({', '.join(old_tracked[:5])}"
-                     + (f" and {len(old_tracked) - 5} more" if len(old_tracked) > 5 else "") + ")")
-    tracked = tracked_changes(now["test_project_status"])
-    if now["test_project_status"] is None:
-        diffs.append("the test project's `git status` failed")
-    elif tracked:
-        diffs.append(f"the test project has tracked changes ({', '.join(tracked[:5])}"
-                     + (f" and {len(tracked) - 5} more" if len(tracked) > 5 else "") + ")")
-
-    old_head = state.get("test_project_head")
-    changed_paths: list[str] = []
-    if not isinstance(old_head, str) or not now["test_project_head"]:
-        diffs.append("the test project's HEAD is unknown (not a git checkout?)")
-    else:
-        out = git(project, "diff", "--name-only", old_head, "HEAD", "--", "scenarios/", *RUNNER_FILES)
-        if out is None:
-            diffs.append(f"cannot diff the test project against the earlier head {old_head[:12]}")
-        else:
-            changed_paths = [p for p in out.splitlines() if p.strip()]
-            for f in RUNNER_FILES:
-                if f in changed_paths:
-                    diffs.append(f"the runner ({f}) changed since {old_head[:12]}")
-
-    runs_dir = state.get("runs_dir")
-    old_results = read_json(Path(runs_dir) / "results.json") if isinstance(runs_dir, str) else None
-    old_entries: dict[str, dict] = {}
-    if not isinstance(runs_dir, str):
-        diffs.append("the earlier run has no runs folder")
-    elif not isinstance(old_results, dict) or not isinstance(old_results.get("scenarios"), list):
-        diffs.append(f"{runs_dir}/results.json is missing or unreadable")
-    else:
-        for e in old_results["scenarios"]:
-            if isinstance(e, dict) and isinstance(e.get("name"), str):
-                old_entries.setdefault(e["name"], e)
-        missing = [n for n in state.get("scenarios") or [] if not scenario_complete(old_entries.get(n), now["runs"])]
-        if old_results.get("runs_per_scenario") != now["runs"]:
-            diffs.append(f"{runs_dir}/results.json has runs_per_scenario "
-                         f"{old_results.get('runs_per_scenario')!r}, not --runs {now['runs']}")
-        elif missing:
-            diffs.append(f"{runs_dir}/results.json is incomplete ({len(missing)} scenario(s) unfinished: "
-                         f"{', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}); finish it with --resume")
-
-    saved = read_json(trigger_path)
-    if not isinstance(saved, dict) or saved.get("schemaVersion") != eval_gate.SCHEMA_VERSION \
-            or not isinstance(saved.get("cases"), list):
-        diffs.append(f"the saved trigger result {trigger_path} is missing or unreadable")
-    if diffs:
-        raise SetupError("cannot retry: " + "; ".join(diffs) + f"; {FULL_RUN}")
-    assert isinstance(saved, dict)
-
-    # Scenarios: new, comparison (always whole), failed (gated only), changed
-    # (tracked in git, or with any untracked file in its folder).
-    changed = {p.split("/")[1] for p in changed_paths if p.startswith("scenarios/") and p.count("/") >= 2}
-    untracked = git(project, "status", "--porcelain", "-uall", "--", "scenarios/") or ""
-    for ln in untracked.splitlines():
-        parts = ln.split(None, 1)[-1].split("/")
-        if ln.startswith("??") and parts[0] == "scenarios" and len(parts) >= 3:
-            changed.add(parts[1])
-    old_names = set(state.get("scenarios") or [])
-    carried, rerun = [], []
-    for name in now["scenarios"]:
-        entry = old_entries.get(name)
-        expect = project / "scenarios" / name / "expect.toml"
-        if name not in old_names or entry is None:
-            rerun.append({"name": name, "reason": "new"})
-        elif isinstance(entry.get("comparison"), dict) or (expect.is_file() and is_compare(expect)):
-            # the runner may re-run a finished comparison anyway (comparison_reusable), so never carry one
-            rerun.append({"name": name, "reason": "comparison"})
-        elif scenario_failed(entry) and entry.get("gate") is not False:
-            # an ungated scenario (gate = false) re-runs only when it is changed or new
-            rerun.append({"name": name, "reason": "failed"})
-        elif name in changed:
-            rerun.append({"name": name, "reason": "changed"})
-        else:
-            carried.append(name)
-    dropped = sorted(old_names - set(now["scenarios"]))
-
-    # Trigger cases: wrong (a failed or unfinished run), changed (evals/<case>/ files), new.
-    done = complete_cases(saved, now["runs"], now["trigger_cases"])
-    old_case_names = set(state.get("trigger_cases") or [])
-    old_case_hashes = state.get("trigger_case_hashes") if isinstance(state.get("trigger_case_hashes"), dict) else {}
-    t_carried, t_rerun = [], []
-    for name in now["trigger_cases"]:
-        case = done.get(name)
-        if name not in old_case_names:
-            t_rerun.append({"name": name, "reason": "new"})
-        elif case is None or not all(r["passed"] is True for r in case["arms"]["with"]):
-            t_rerun.append({"name": name, "reason": "failed"})
-        elif old_case_hashes.get(name) != now["trigger_case_hashes"].get(name):
-            t_rerun.append({"name": name, "reason": "changed"})
-        else:
-            t_carried.append(name)
-    saved_cases = {c.get("name"): c for c in saved["cases"] if isinstance(c, dict)}
-    dropped_cost = sum(trigger_case_cost(c) for n, c in saved_cases.items() if n not in t_carried)
-    return {
-        "state": state, "record": record_path, "runs_dir": Path(runs_dir), "old_results": old_results,
-        "old_head": old_head, "saved_trigger": saved,
-        "carried": carried, "rerun": rerun, "dropped": dropped,
-        "trigger_carried": {n: done[n] for n in t_carried}, "trigger_rerun": t_rerun,
-        "trigger_carried_cost": max(0.0, _num(saved.get("costUsd")) - dropped_cost),
-    }
+def refuse_unsafe(root: Path, files: list[str]) -> None:
+    """SetupError, before any paid step, on a file directly under skills/ or
+    sync_shared drift (AD-2, AD-13)."""
+    stray = eval_record.stray_skill_files(root, files)
+    if stray:
+        raise SetupError(f"file(s) directly under skills/, in no skill folder: {', '.join(stray)}; "
+                         "move each into a skill folder or remove it")
+    result, code = sync_shared.run(root, check=True)
+    if code != 0:
+        drift = [f"{c['skill']}/{c['dest']} {c['state']}" for c in result.get("copies", [])
+                 if c.get("state") not in ("ok", "no-manifest")]
+        why = "; ".join(drift + [str(e) for e in result.get("errors", [])]) or "drift"
+        raise SetupError(f"sync_shared --check reports drift ({why}); "
+                         "run `uv run tools/sync_shared.py`, then run again")
 
 
 def _rel(path: Path, base: Path) -> str:
     return os.path.relpath(path, base).replace(os.sep, "/")
 
 
-def retried_from(root: Path, project: Path, plan: dict) -> dict:
-    """The record's `retried_from`: paths relative to this repo or the test
-    project (no local path in a committed record)."""
-    return {
-        "record": _rel(plan["record"], root) if plan["record"] else None,
-        "runs_dir": _rel(plan["runs_dir"], project),
-        "test_project_head": plan["old_head"],
-        "carried_scenarios": plan["carried"],
-        "rerun_scenarios": plan["rerun"],
-        "dropped_scenarios": plan["dropped"],
-        "carried_trigger_cases": list(plan["trigger_carried"]),
-        "rerun_trigger_cases": plan["trigger_rerun"],
-    }
+def row_valid(row: dict) -> bool:
+    """A row that passed every one of its runs."""
+    runs = row.get("runs")
+    return row.get("result") == "PASS" and type(runs) is int and runs > 0 and row.get("passed") == runs
 
 
-def start_retry(root: Path, folder: Path, plan: dict, runs: int, expected: list[str]) -> Path | None:
-    """Keep the earlier state, trigger JSON and a pruned results.json in a new
-    `retry-<stamp>/` folder in the state folder; write the carried trigger
-    cases as this run's trigger JSON. Returns the folder to hand to
-    run_scenarios.py --resume, or None when no scenario run is carried."""
-    stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    keep, n = folder / f"retry-{stamp}", 1
-    while keep.exists():  # never write over an earlier retry's copies
-        n += 1
-        keep = folder / f"retry-{stamp}-{n}"
-    keep.mkdir(parents=True)
-    # the state and trigger JSON this retry carries from, so a later retry can fall back to them
-    write_json_atomic(keep / "state.json", plan["state"])
-    write_json_atomic(keep / "trigger.json", plan["saved_trigger"])
-    pruned = {k: v for k, v in plan["old_results"].items() if k != "scenarios"}
-    pruned["scenarios"] = [e for e in plan["old_results"]["scenarios"]
-                           if isinstance(e, dict) and e.get("name") in plan["carried"]]
-    write_json_atomic(keep / "results.json", pruned)
-    write_json_atomic(folder / "trigger.json", merge_trigger(
-        plan["saved_trigger"], plan["trigger_carried"], plan["trigger_carried_cost"], expected, runs))
-    (folder / "trigger-part.json").unlink(missing_ok=True)
-    return keep if plan["carried"] else None
+def why_invalid(row: dict, source: dict, name: str, ctx: dict) -> str | None:
+    """None when `row` (from record `source`) is a valid pass for scenario
+    `name` now (AD-13 Valid pass), else the first reason it is not."""
+    if not row_valid(row):
+        return "failed"
+    if row.get("runs") != ctx["runs"]:
+        return f"--runs differs (ran {row.get('runs')}, now {ctx['runs']})"
+    if source.get("runner_hash") != ctx["runner_hash"]:
+        return "runner changed (run_scenarios.py or arms.toml)"
+    if source.get("pins_hash") != ctx["pins_hash"]:
+        return f"pins changed ({PINS_FILE})"
+    if row.get("folder_hash") != ctx["folder_hashes"].get(name):
+        return "folder changed"
+    install = ctx["info"][name]["install"]
+    if sorted(row.get("install") or []) != sorted(install):
+        return "install list changed"
+    old = row.get("skill_hashes") if isinstance(row.get("skill_hashes"), dict) else {}
+    changed = [s for s in install if old.get(s) is None or old.get(s) != ctx["skill_hashes"].get(s)]
+    if changed:
+        return f"skill changed: {', '.join(changed)}"
+    return None
+
+
+def carry_sources(root: Path) -> list[tuple[Path, dict]]:
+    """Every schema-2 record in evals/results/ (failed ones included), oldest
+    name first. A malformed file is skipped with a warning: it only loses passes."""
+    folder = eval_record.results_dir(root)
+    out = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            data = eval_record.load_record(path)
+        except eval_record.RecordError as exc:
+            say(f"plan: skipped {exc}")
+            continue
+        if data.get("schema") == 2:
+            out.append((path, data))
+    return out
+
+
+def plan_scoped(root: Path, names: list[str], ctx: dict, full: bool) -> dict:
+    """What this run runs and carries: {"run": [{"name", "reason"}],
+    "carried": [row + carried_from]}. Runs nothing paid."""
+    sources = [] if full else carry_sources(root)
+    run: list[dict] = []
+    carried: list[dict] = []
+    for name in names:
+        info = ctx["info"][name]
+        if full:
+            run.append({"name": name, "reason": "--full"})
+            continue
+        if info["compare"]:
+            run.append({"name": name, "reason": "comparison: never carried"})
+            continue
+        if not info["gate"]:
+            run.append({"name": name, "reason": "ungated: runs every time"})
+            continue
+        reason, found = None, None
+        for path, data in reversed(sources):  # the newest record first
+            for row in data["scenarios"]:
+                if not (isinstance(row, dict) and row.get("name") == name):
+                    continue
+                why = why_invalid(row, data, name, ctx)
+                if why is None:
+                    found = (path, row)
+                    break
+                reason = reason or why  # the newest row's reason
+            if found:
+                break
+        if found is None:
+            run.append({"name": name, "reason": reason or "new: no earlier schema-2 row"})
+            continue
+        path, row = found
+        origin = row.get("carried_from") if isinstance(row.get("carried_from"), str) else _rel(path, root)
+        carried.append({**row, "carried_from": origin})
+    return {"run": run, "carried": carried}
+
+
+def print_plan(plan: dict, trigger_cases: list[str], runs: int, mode: str) -> None:
+    say(f"plan: trigger suite: {len(trigger_cases)} case(s) x {runs} run(s), every time")
+    say(f"plan: run {len(plan['run'])} scenario(s):")
+    for r in plan["run"]:
+        say(f"plan:   {r['name']} ({r['reason']})")
+    say(f"plan: carry {len(plan['carried'])} scenario(s):")
+    for row in plan["carried"]:
+        say(f"plan:   {row['name']} from {row['carried_from']}")
+    say(f"plan: estimate: {len(plan['run'])} scenario(s) x {runs} run(s) = "
+        f"{len(plan['run']) * runs} scenario run(s), plus the trigger suite; mode {mode}")
+
+
+def decorate(row: dict, name: str, ctx: dict) -> dict:
+    """A row run now, with what decides whether its pass stays valid."""
+    install = ctx["info"][name]["install"] if name in ctx["info"] else []
+    return {**row, "install": install,
+            "skill_hashes": {s: ctx["skill_hashes"].get(s) for s in install},
+            "folder_hash": ctx["folder_hashes"].get(name)}
+
+
+def coverage(rows: list[dict], ctx: dict) -> tuple[dict[str, str], list[str]]:
+    """({skill: hash} covered, [skill] not): a skill is covered when every
+    gated, non-comparison scenario that installs it has a valid pass here."""
+    valid = {r.get("name") for r in rows if row_valid(r) and r.get("runs") == ctx["runs"]}
+    covers, missing = {}, []
+    for skill, h in sorted(ctx["skill_hashes"].items()):
+        need = [n for n, i in ctx["info"].items() if i["gate"] and not i["compare"] and skill in i["install"]]
+        if all(n in valid for n in need):
+            covers[skill] = h
+        else:
+            missing.append(skill)
+    return covers, missing
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -979,21 +883,34 @@ def main(argv: list[str] | None = None) -> int:
                 raise SetupError(f"`{tool}` is not on PATH")
         if not (project / "run_scenarios.py").is_file():
             raise SetupError(f"test project not found: {project} has no run_scenarios.py")
+        files = eval_record.skill_files(root)
+        refuse_unsafe(root, files)
         run_runner_tests(project)
         scenario_binaries(root)  # fail before any paid step when a pinned binary is missing
         names = list_scenarios(project, args.with_compare)
         if not names:
             raise SetupError(f"no scenarios to run in {project / 'scenarios'}")
+        info = scenario_info(project, names)
 
-        before = eval_record.skills_hash(root)
-        say(f"skills: hash {before[:eval_record.PREFIX_LEN]} "
-            f"({len(eval_record.skill_files(root))} files)")
+        before = eval_record.skills_hash(root, files)
+        ctx = {"info": info, "runs": args.runs, "skill_hashes": eval_record.skill_hashes(root, files),
+               "folder_hashes": folder_hashes(project, names), "runner_hash": runner_hash(project),
+               "pins_hash": pins_hash(root)}
+        say(f"skills: hash {before[:eval_record.PREFIX_LEN]} ({len(files)} files, "
+            f"{len(ctx['skill_hashes'])} skills)")
+        test_status = git(project, "status", "--porcelain")
         record = {
-            "schema": eval_record.SCHEMA, "skills_hash": before,
+            "schema": eval_record.SCHEMA, "mode": None, "skills_hash": before,
+            "skill_hashes": ctx["skill_hashes"],
+            "descriptions_hash": eval_record.descriptions_hash(root, files),
             "date": date.today().isoformat(),
             "git_head": git(root, "rev-parse", "HEAD"),
             "dirty": None, "plugin_version": plugin_version(root),
             "claude_version": claude_version(),
+            "test_project_head": git(project, "rev-parse", "HEAD"),
+            "test_project_dirty": None if test_status is None else bool(test_status),
+            "runner_hash": ctx["runner_hash"], "runner_files": runner_files(project),
+            "pins_hash": ctx["pins_hash"], "runs": args.runs,
         }
         status = git(root, "status", "--porcelain", "--", eval_record.SKILLS_DIR)
         record["dirty"] = None if status is None else bool(status)
@@ -1001,45 +918,25 @@ def main(argv: list[str] | None = None) -> int:
         folder = state_dir(root, before)
         now = {
             "skills_hash": before,
-            "test_project_head": git(project, "rev-parse", "HEAD"),
-            "test_project_status": git(project, "status", "--porcelain"),
+            "test_project_head": record["test_project_head"],
+            "test_project_status": test_status,
             "runs": args.runs, "with_compare": args.with_compare,
             "scenarios": names, "trigger_cases": trigger_case_names(root),
         }
         now["trigger_case_hashes"] = trigger_case_hashes(root, now["trigger_cases"])
-        # kept for a later --retry (not part of the --resume match)
         now["claude_version"] = record["claude_version"]
-        now["rpcn_versions_sha256"] = pins_hash(root)
+        now["rpcn_versions_sha256"] = ctx["pins_hash"]
         now["git_head"] = record["git_head"]
         out_json = folder / "trigger.json"
         resume_from = None
-        plan = None
-        if args.retry:
-            plan = plan_retry(root, project, folder, now)
-            say(f"retry: from {plan['runs_dir']} (test project {str(plan['old_head'])[:12]}): "
-                f"{len(plan['carried'])} scenario(s) carried, {len(plan['rerun'])} to run"
-                + (f" ({', '.join(r['name'] + ' ' + r['reason'] for r in plan['rerun'])})" if plan["rerun"] else "")
-                + (f", {len(plan['dropped'])} dropped" if plan["dropped"] else "")
-                + f"; {len(plan['trigger_carried'])} trigger case(s) carried, {len(plan['trigger_rerun'])} to run"
-                + (f" ({', '.join(r['name'] + ' ' + r['reason'] for r in plan['trigger_rerun'])})"
-                   if plan["trigger_rerun"] else ""))
-            resume_from = start_retry(root, folder, plan, args.runs, now["trigger_cases"])
-            carried_cost = plan["trigger_carried_cost"] + sum(
-                entry_cost(e) for e in plan["old_results"]["scenarios"]
-                if isinstance(e, dict) and e.get("name") in plan["carried"])
-            # In the state too, so a --resume of an interrupted retry still writes a retry record.
-            state = {"schema": STATE_SCHEMA, **now, "runs_dir": None,
-                     "started": datetime.now().astimezone().isoformat(timespec="seconds"),
-                     "retry": {"retried_from": retried_from(root, project, plan),
-                               "carried_cost_usd": round(carried_cost, 6),
-                               "resume_from": str(resume_from) if resume_from else None}}
-        elif args.resume:
+        if args.resume:
             state = load_state(folder, now)
+            run_names = state.get("run_scenarios") if isinstance(state.get("run_scenarios"), list) \
+                else list(state["scenarios"])  # a state from before schema-2 records: everything ran
+            carried = state.get("carried") if isinstance(state.get("carried"), list) else []
+            ran = state.get("ran") if isinstance(state.get("ran"), list) \
+                else [{"name": n, "reason": "resumed"} for n in run_names]
             prev_runs = state.get("runs_dir")
-            retry = state.get("retry") if isinstance(state.get("retry"), dict) else {}
-            if not (isinstance(prev_runs, str) and (Path(prev_runs) / "results.json").exists()) \
-                    and isinstance(retry.get("resume_from"), str):
-                prev_runs = retry["resume_from"]  # an interrupted retry: its carried runs
             if isinstance(prev_runs, str) and (Path(prev_runs) / "results.json").exists():
                 prev_results = Path(prev_runs) / "results.json"
                 data = read_json(prev_results)
@@ -1048,10 +945,20 @@ def main(argv: list[str] | None = None) -> int:
                                      "run without --resume to start over")
                 resume_from = Path(prev_runs)
             say(f"resume: {folder.relative_to(root).as_posix()}"
-                + (f", scenario runs from {resume_from}" if resume_from else ", no scenario runs saved"))
+                + (f", scenario runs from {resume_from}" if resume_from else ", no scenario runs saved")
+                + f"; {len(run_names)} scenario(s) to run, {len(carried)} carried")
         else:
+            if args.retry:
+                say("retry: --retry is an alias of the default run; failed scenarios have no valid pass")
+            plan = plan_scoped(root, names, ctx, args.full)
+            print_plan(plan, now["trigger_cases"], args.runs, "scoped" if plan["carried"] else "full")
+            if args.plan:
+                return 0
+            run_names = [r["name"] for r in plan["run"]]
+            carried, ran = plan["carried"], plan["run"]
             state = {"schema": STATE_SCHEMA, **now, "runs_dir": None,
-                     "started": datetime.now().astimezone().isoformat(timespec="seconds")}
+                     "started": datetime.now().astimezone().isoformat(timespec="seconds"),
+                     "run_scenarios": run_names, "carried": carried, "ran": ran}
             for old in (out_json, folder / "trigger-part.json"):
                 old.unlink(missing_ok=True)
         write_json_atomic(folder / "state.json", state)
@@ -1060,21 +967,16 @@ def main(argv: list[str] | None = None) -> int:
             state["runs_dir"] = str(path)
             write_json_atomic(folder / "state.json", state)
 
-        if plan is not None and not plan["trigger_carried"]:
-            trigger_cost, trigger_reused = run_trigger(root, args.runs, out_json, args.concurrency), 0
-        elif plan is not None:
-            todo = [r["name"] for r in plan["trigger_rerun"]]
-            trigger_cost = run_trigger_cases(
-                root, args.runs, out_json, args.concurrency, now["trigger_cases"], plan["saved_trigger"],
-                plan["trigger_carried"], plan["trigger_carried_cost"], todo)
-            trigger_reused = len(plan["trigger_carried"])
-        else:
-            trigger_cost, trigger_reused = run_trigger_stage(
-                root, args.runs, out_json, args.concurrency, now["trigger_cases"], args.resume)
+        trigger_cost, trigger_reused = run_trigger_stage(
+            root, args.runs, out_json, args.concurrency, now["trigger_cases"], args.resume)
         gate = run_gate(out_json, root / "evals")
-        results, scenarios_ok = run_scenarios(root, project, names, args.runs, args.jobs,
-                                              resume_from, on_runs_dir)
-        rows, winners, scenario_cost = summarize(results, names)
+        if run_names:
+            results, scenarios_ok = run_scenarios(root, project, run_names, args.runs, args.jobs,
+                                                  resume_from, on_runs_dir)
+        else:
+            say("scenarios: nothing to run, every scenario's pass is carried")
+            results, scenarios_ok = {"scenarios": []}, True
+        rows, winners, scenario_cost = summarize(results, run_names)
 
         after = eval_record.skills_hash(root)
         if after != before:
@@ -1087,45 +989,44 @@ def main(argv: list[str] | None = None) -> int:
         say("interrupted: no record written")
         return 130
 
+    by_name = {r["name"]: decorate(r, r["name"], ctx) for r in rows if isinstance(r.get("name"), str)}
+    by_name.update({r["name"]: r for r in carried if isinstance(r, dict) and r.get("name") not in by_name})
+    ordered = [by_name.pop(n) for n in names if n in by_name] + list(by_name.values())
+    covers, missing = coverage(ordered, ctx)
+    record["mode"] = "scoped" if carried else "full"
     record["trigger"] = gate
-    record["scenarios"] = rows
+    record["scenarios"] = ordered
+    record["ran"] = ran
+    record["covers"], record["uncovered"] = covers, missing
     record["compare"] = winners if args.with_compare else None
-    record["passed"] = (gate.get("ok") is True and scenarios_ok and bool(rows)
-                        and all(r["result"] == "PASS" for r in rows if r.get("gate", True)))
+    record["passed"] = (gate.get("ok") is True and scenarios_ok and bool(ordered) and not missing
+                        and all(r["result"] == "PASS" for r in ordered if r.get("gate", True)))
     record["cost_usd"] = round(_num(trigger_cost) + scenario_cost, 4)
+    say(f"coverage: {len(covers)} of {len(ctx['skill_hashes'])} skill(s) covered"
+        + (f"; uncovered: {', '.join(missing)}" if missing else ""))
     if args.resume:
         reused_runs = results.get("reused_runs")
         record["resumed"] = {
             "state_dir": folder.relative_to(root).as_posix(),
             # relative to the test project, like state_dir: no local path in a committed record
-            "runs_dir": (os.path.relpath(resume_from, project).replace(os.sep, "/")
-                         if resume_from else None),
+            "runs_dir": _rel(resume_from, project) if resume_from else None,
             "trigger_cases": trigger_reused,
             "scenario_runs": reused_runs if isinstance(reused_runs, int) and resume_from else 0,
         }
         say(f"resume: reused {trigger_reused} trigger case(s) and "
             f"{record['resumed']['scenario_runs']} scenario run(s)")
 
-    retry = state.get("retry") if isinstance(state.get("retry"), dict) else None
-    record["mode"] = "retry" if retry else "full"
-    if retry:
-        record["retried_from"] = retry.get("retried_from")
-        record["retry_cost_usd"] = round(max(0.0, record["cost_usd"] - _num(retry.get("carried_cost_usd"))), 4)
-        say(f"retry: carried {len(record['retried_from']['carried_scenarios'])} scenario(s) and "
-            f"{len(record['retried_from']['carried_trigger_cases'])} trigger case(s); "
-            f"this retry cost ${record['retry_cost_usd']:.2f} of ${record['cost_usd']:.2f}")
-
-    path = eval_record.record_path(root, record["date"], before)
+    path = eval_record.record_path(root, record["date"], before, record["mode"])
     if not record["passed"]:
         # Never overwrite a passing record: a failed run gets a name the check ignores.
         stamp = datetime.now().strftime("%H%M%S")
         path = path.with_name(f"{path.stem}.failed-{stamp}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    state["record"] = path.relative_to(root).as_posix()  # for a later --retry's retried_from
+    state["record"] = path.relative_to(root).as_posix()
     write_json_atomic(folder / "state.json", state)
-    say(f"record: {path.relative_to(root).as_posix()} passed={str(record['passed']).lower()} "
-        f"cost=${record['cost_usd']:.2f}")
+    say(f"record: {path.relative_to(root).as_posix()} mode={record['mode']} "
+        f"passed={str(record['passed']).lower()} cost=${record['cost_usd']:.2f}")
     return 0 if record["passed"] else 1
 
 

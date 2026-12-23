@@ -300,7 +300,7 @@ flowchart LR
   - **Repetition:** each trigger case and each scenario runs at least 2 times (3 until the user's decision of 2026-11-21, recorded in the initiative's Notes).
   - **Env vars:** native cases use only `EVAL_`-prefixed env vars.
   - **Gate:** trigger accuracy is at least 90%, out-of-scope negatives trigger no skill, and every scenario's produced files lint clean and match `expect.toml`.
-  - **Records:** one file per run in `evals/results/`, at schema 2, its name carrying the date, the first 12 characters of the whole skills hash, and the mode (`full`, `scoped` or `retry`). It holds:
+  - **Records:** one file per run in `evals/results/`, at schema 2, its name carrying the date, the first 12 characters of the whole skills hash, and the mode (`full` or `scoped`; `retry` only on older records). It holds:
     - the whole skills hash;
     - a hash per skill: the same files and exclusions as the whole hash, limited to `skills/<skill>/`, with repo-relative paths (one shared function in `tools/eval_record.py`);
     - a descriptions hash: every skill's frontmatter `name` and `description`, parsed as `validate_skills.py` parses them, in name order;
@@ -317,7 +317,7 @@ flowchart LR
     - **The trigger suite, every time**, because routing depends on every description.
     - **Every gated scenario with no valid pass:** new, changed, or installing a skill that changed. So a chain or `npx_*` scenario runs when any skill it installs changed. It carries every valid pass.
     - **`--full`** runs every scenario. It does not imply `--with-compare`.
-    - **`--retry`** also re-runs the scenarios that failed.
+    - **`--retry`** is an alias of the default run: a failed scenario has no valid pass, so it re-runs.
     - **Scoped and retry records** never count as `full`.
 
     `run_evals.py` refuses to start while `sync_shared` reports drift (AD-2). AD-2 copies the shared files into each skill folder, so a change to a shared file changes the hash of every skill that carries it, and those skills run. AD-12 stamps and pin rolls change every skill's hash, so each needs a full run.
