@@ -1,0 +1,9 @@
+# Team overrides for bmad-build (merged over .claude/skills/bmad-build/customize.toml).
+
+[workflow]
+
+# Standing process rules from epic retrospectives. Each plan follows them.
+persistent_facts = [
+  "Smoke runs cover the edited skill (epic 9 retro A2, adopted 2026-12-23): a plan that edits a skill's SKILL.md or references names, in its smoke-run line, that skill's existing scenarios that exercise the edited rule, and smoke-runs them with the new scenarios, not only the new ones. Reason: story 9.7's edit to rpcn-design questions.md broke rpcn-design__headless_drop, which no smoke run covered; it surfaced only in a $110 full record.",
+  "Epic-wide review before the closing record (epic 4 retro A6, epic 9 retro A7, adopted 2026-12-23): before the eval record of an epic's closing story, a thorough review (adversarial, edge-case and verification-gap lenses) runs over the whole epic diff, weighted to the boundaries between stories, and its fixes land before the record. Reason: per-story quick reviews never see both sides of a boundary; epic 9's retro lens pass found three such gaps.",
+]

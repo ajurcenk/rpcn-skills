@@ -52,3 +52,4 @@ Verify:
 - Decision (2026-12-18, user): added to the backlog, and the full-test option is kept for a final end-to-end run.
 - After 13: both change `run_evals.py`. 13 is the smaller, safer step.
 - Estimated saving: roughly $150–200 across epic 9's remaining record batches C and D. Batch B changes the synced `rpcn_check` copy in every skill, so it would still run everything.
+- Epic 9 retro A4 (2026-12-23): two skill fixes cost $197.21 of full re-runs in epic 9, because `--retry` refuses a changed skills hash: bug 15 cost $88.12 and the batch D fix $109.09. Next step: the AD-13 / AD-14 decision with the architect, then refine this story.

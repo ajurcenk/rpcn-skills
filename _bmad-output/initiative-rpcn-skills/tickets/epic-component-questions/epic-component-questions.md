@@ -9,6 +9,7 @@ companions: [_bmad-output/initiative-rpcn-skills/architecture-rpcn-skills/archit
 after: []
 refined: true
 risk: medium
+status: done
 ---
 
 # Component questions
@@ -86,3 +87,9 @@ Developers get component answers they can trust, each claim labelled by how it i
 - Decision (2026-12-18, user): story 7 adds the design-time check, version A. When rpcn-design's interactive question round meets a component question that no fact or binary call settles, it offers "Check with rpcn-explain first". On that pick it writes a draft note with a `[blocking]` open decision holding the exact question, and a Next naming rpcn-explain. A re-run settles the decision from rpcn-explain's labelled answer, and a `not known` answer stays blocking. Headless, it makes no offer, and the `[blocking]` decision names rpcn-explain. Design never calls rpcn-explain itself: version B (design invoking it) is declined for now.
 - Decision (2026-12-21, user): story 5 keeps rpcn-explain read-only. AD-16's bounded `run` on a temporary config is not added, and the skill has no Write tool. A behaviour only a run would settle is `not known`, with the run offered as config for the user. A bounded run can be its own later story if the evals show a need.
 - Result (2026-12-22, batch D record `evals/results/2026-12-22-25f8a75d4779.json`): the ungated reworded case `rpcn-explain__reworded_kafka_cache` ("Which Redpanda Connect cache writes to Kafka, and when do its writes reach the topic?", no component named) passed 2/2. It passed 2/2 in the earlier batch D run and 2/2 in the smoke run too, so 6 of 6 across today. rpcn-explain found the `redpanda` cache from `rpcn_check list caches`, judging from the component names (it said so), then answered the timing from the curated fact `redpanda-cache-writes-wait-for-the-produce`. The binary's component list was enough, so no code-search aid is needed for this kind of question yet. The deferred code-search decision stays deferred.
+- Decision (2026-12-23, user): epic 9 is done. All 9 stories are done. The retrospective (`epic-component-questions-retrospective.md`, verdict accepted-with-open-items) checked R1–R8 and Done when against the evidence. Its open items are tracked outside this epic:
+  - A1 and A3 are built: test project commit `4ed7a18`, local.
+  - A2 and A7 are adopted as process rules. A plan that edits a skill's references smoke-runs that skill's existing scenarios exercising the edited rule. A thorough review of the whole epic diff runs before the closing story's record.
+  - A4: backlog story 14 (an eval record per skill) waits on an AD-13 / AD-14 decision with the architect.
+  - A5: backlog story 16.
+  - A6: backlog story 17.
