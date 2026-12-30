@@ -1,0 +1,1569 @@
+{
+  "schema": 2,
+  "mode": "scoped",
+  "skills_hash": "895c90f7a0f4c866243d40a2e6f127ef1312ccd85b0e9c7ef92ab61da9e2ca89",
+  "skill_hashes": {
+    "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+    "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+    "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59",
+    "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+  },
+  "descriptions_hash": "9aed6de09d9e8ace38f353a168d5a744c365f9339bcc05687ed206cf6741ed39",
+  "date": "2026-12-30",
+  "git_head": "1042b4687528376ffd25f4f1d212f5f318b828a6",
+  "dirty": false,
+  "plugin_version": "0.1.0",
+  "claude_version": "2.1.358 (Claude Code)",
+  "test_project_head": "6d777d7fff0f919a53bb85c23ea0a1c9ef962107",
+  "test_project_dirty": true,
+  "runner_hash": "a734ab364783a80c6e84c2a459b3a3379934a3d616599a76bea6ba048caf3346",
+  "runner_files": {
+    "run_scenarios.py": "608f0787457d92bc066b50724ff64e116c4ad4f88671cc7d83d5ec334cf5648b",
+    "arms.toml": "169e2df7ac4bbc611c9bcdbb2510d145235dd64d57e84d19620c5e085e7f8483"
+  },
+  "pins_hash": "7e31904e7418bcdc1783d3b89e1ea313bf5448609800c7b7858950200bde88f4",
+  "runs": 2,
+  "trigger": {
+    "ok": true,
+    "accuracy": 1.0,
+    "runs_total": 124,
+    "runs_correct": 124,
+    "positives": {
+      "runs": 66,
+      "correct": 66
+    },
+    "negatives": {
+      "runs": 58,
+      "correct": 58
+    },
+    "failed_runs": [],
+    "partial": false
+  },
+  "scenarios": [
+    {
+      "name": "rpcn-author__apply_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "a3ce70c813c4f04a6396c0f9bb2ba7c27ae1423510d54abde3feb336cb757655",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__ask_existing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "c905a93f1205398c21e8954d7ccb15481d4f73624544ccf942b55c037976e9df",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__ask_first",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "80580759b04e58e6f104352a4845083661bb85a82db49f918dc86129c273bae0",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__assume_headless",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "40beda2e55c8d6f6860a9a65c3a9ca35ae09e5dba1082148674ed7f9ffb714ea",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__chain_change_departs",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "8da145852a04bd28ba0683882ec01f790b83ad7cbc1f4a07a6b591428c08117c",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__chain_design_change",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "b7b8541062426babd63b7697738d3aa752e62ae8526cd3e5826cf47ae6fb037a",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-author__change_apply",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "dc1f4315882f180bc1d0bc0a617e6bd2df9e25512bbc44bcabb65f73147d6c2a",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_departs_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "574b5df5b2eae88b957765ae75f78e8b2c9bf05a0a64dc6cccbe039d9b3ad131",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "93581ec2eeb248515fa4c1fb37bcbc1c8e712b17ec78179007c63afb6e56b1ae",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_note_stale",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author",
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "236a73a6f50808e3497542cd386ad42c2c92e5c72a51dbe59797e4ec7d81d369",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-author__change_overwrite",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "b28dee7a27da3251685c128517e0d187bd9b4ec38aa2cfd027663828ff4dd716",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_propose",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "d271c28bd998469b9dfece44149f46c9a979ee0b85a51aa01ef3225e049ab8b0",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_stale",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "1fb4c5fd282a967578afbcb31a96fd6c674c477a687258ceae68b87636551913",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__change_unlisted",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "c1a26231b055ba71073ee4352f681c7bfb6512d6e15dd83ad09f00239abda691",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_change_edit",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "16fef0447186da19c0a275dc302589ec176fbe3bf14a5b5a433fcf08c1fa7416",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_change_no_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "e4a043d3a8ca941dae960d4883066e5ff04724250f18607cf8d930d5e73d89c8",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_change_none",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "677268083c75edf4c128835a7f9526b12286e4503bf91eda1a4e797feb84b4e2",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_deviation",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "ba9f1da3f835e7c8893ada40ab4fd7e60b418993c6250acd9b8edee5fe3b3340",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_draft",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "0599c730c5f1dc32cd01835903c625f84eddfafb379b5015dd0922d6ff1425ed",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_not_ready",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "c7458c8fb96349fc196d647c0205cac53360e1efb0fb7b1869e01145c7cb0c21",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__design_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "6ffe75a19c3318335da9db39c850a23ec1dcf0ae28ab29c2c0aac860ffe11927",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__draft_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "8eab050bb8b86686c14fec7ab12b5376bde683ab85d1ce74586f0481ea249291",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__env_var_lint_default",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "53d542bb8962772bbbfe54a6f2d9f429995cda59fe1ec316633ae3de3485ffb3",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__existing_file",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "5937e0ba7b5e8b3136043ba2130f49cdbc1a1539f99095e0d561d9e6c2c21eea",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__implied_required",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "53b8abc34b84ddf719171b8ffae6b85fd10a98c0854b5e1b828290ba5e4a7997",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "33616bd680e719977d22c6cd9452858ff3b5715fa421e28503d2a581c2b34a11",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "b1aed358cb5e1d5eddbae644491234a2daa63fa7143b6ae70c287966ad467d70",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "82abd6e7986ac1c30f9d5ada9233046940f1b960f05f5d7cbe49765ab366c071",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__stale_report",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "66657062d2eadf4334c6d66db7ae7ea7a652f22debc17cb6f7f8a7741b123e2a",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__unsettled_behaviour",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "078c0b943f053e959921384c18659e03aa2a9a364b9abb4571b3a9f2e9da3b93",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__write_blobl",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "6ef8e1904c500e5cc40a56581079575559e30454a1cc626dae0bf2c2f610e184",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-author__write_resources_yml",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "50d240b80dd01346e0bb21a3944403185867a993d98e5a8a71296f54fa600062",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-design__ask_answered",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "f92a7b273e4bed348e60d93fac7a852ffa1e8d4f5e82177caa2f83b572e56d22",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__ask_failure_open",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "8051e6abcdccaf97fce88cb3d7ae9fa4b26005b219ceb59890ddfbc5d2c2eb4a",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__ask_first",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "0939f0efe6a482ccedf51d8f2de23a7f1859c9e1bfc87109be13198736a31904",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__ask_go_ahead",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "80face43b8c286abda445a7b0e698bafbe8685d7b30410d0c5ae4a6af1453c6f",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__ask_key_open",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "cc81bcd874ca4bc9fc41c2e48999410f52292fb208288bc2cd95750c54d881de",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_batching",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "ec015af01e1cb0a49de133b90a615b5ffa825a30f7e20ef1117dc5529c4c941c",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_dlq_retry",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "c14e476f4fa396175722517285088051c71091efb5bfb008d3a75d6ad662f881"
+    },
+    {
+      "name": "rpcn-design__chain_dont_know_answer",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "116b6f1a5de997a2358ee98535d00b268af9b325cca3b8d13585d307ad943b8b",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_headless_draft",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4"
+      },
+      "folder_hash": "799a6c3cb59bbbb694334b104029ec5da5d83a6613132dffc445b45389359cb5",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_idempotency",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "a64179d948fa252fac49c94299a6e549e201faeb3cc9d921b6d630ffc426bee4",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_ordering",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "bd0e0fa0bf567e0fd6927d8da35a1726fe130bac6c1d944d22a163967817503b",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__chain_tracer",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "b612fa3396ba0524c0a9e88b3a993bd09169471f9d4826cece3816e5af0bd6d7",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__check_explain_answered",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "80f40656a44110e31bb5a3ca279c31473029f82d9445c5d4f0cf8467b97c03d7",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__check_explain_not_known",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "09636cc5666bd6bbba89351ae6a6f27f544e354fb48848e7aace5f74b64181ed",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__check_explain_offer",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "15be0b11c5f2d5a4f55538fb539a912abafbd65f7fac8d96d1dd0f6cce36fd66",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__describe_existing_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "d3820575bbc8ddc3e0c006760e1f373c50d90e13e21f3b3d23f689ba411537b2",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__describe_missing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "0556c59bd1358b7d11fd5fd1e5f031a21ec9e231e1fd5e90079f96632f28ee2d",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__describe_no_target",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "fa2be2eed63499167c942a8e68e3a93a47eaed0e6b324829260a6353d0901592",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__describe_pipeline",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "e5848a30911107bfa63ea7182c229de6502153689616db114188e0ef69e23528",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__describe_unlisted",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "b0621822b4b802f3337fd19d3b9a2f69c49002c8a057c173763e1439619718fb",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__dont_know_ask",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "ecfa65c1c94d8c1fb242ed02599f24bc6679c596ab79fda83d0d82f1e10d697e",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__dont_know_delivery",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "372f7d3ccd4b099195c3c80aa0a471e02999a372e329e8d3fba876c6faef9f5a",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__dont_know_dlq",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "76900bd45fb1a0de5cc204664cd223084aa96c531d2735c21d5af357e38466c2",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__existing_note",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "7e841aa6e20db9d1930c59736de7b82a0d8084005b495f513a78c686a99ae50b",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__headless_drop",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "91326bcd30c3d9496206c01ce8451ec9f14c93286c7f22c9ad6287e2ad4c21a8",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__implied_ttl",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "93574b580c728d6a928a29cda38c3b30ef8e2e812a0aacd50501dd8dabd86d21",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__newcomer_e2e",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design",
+        "rpcn-author",
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+        "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "962269bd57b91b72c762f715d824d3026b26396a06442d90d9e934cbcc4427c0",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "8572bed687b0903b645b77f05993517932a9992920359330f5f6879953032d98",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__nonblocking_ttl",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "cdb9aa00c96a5c1a947a243ccb4d601838787edd76d47ec3e8154b6ba2ebb3b7",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "91ebd9349130d3db4eb591b2b9f32bdeeb32619c7d6d6e1d9c14a606c0ee98bc",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "73427c2a542315057c421f8226c28b2dbc8b58bbec58d3bded79229b7b7594d2",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__pattern_batching",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "2e516266d7599d52e5b3878f8703259e03f9fa488843434deeb4b53d12d6931e",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__pattern_default_dlq",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "d3970db886c91812cb4376aee5ea7b829a7c680805e78038b7be9dde9adccd1b",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__pattern_dlq_retry",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "c6f3dcb3d102f0b7a0eb76f4f14c17560514b2d06cbf3070eac7517c11fdc677",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__pattern_idempotency",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "c55d7217f34beebecf8a6ebece9a4265d4d0ad6a3b74f9cbd344d37d683531da",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__pattern_ordering",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "7689c9e54a8f99ac34418a8da2e5c9362d656756de601089690a78902127a2ef",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__rerun_ask",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "c4277f52a59c6868834f9f4fe292d2cbc5df83cbb106cceb12ddbc8e0d1cffd4",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__rerun_bad_header",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "2c178a1d85b9b2ee44f981944fee150867b410cdcf12bed39dbb2080fb0a1885",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__rerun_deviations",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "7cb3b857b52c79e0cff89de4ae115bb619899ba20f8143c6b26a7aa0e420b72b",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__rerun_none",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "016926681285808eb8364ad760b7c0c4374aeb93e788ac88b98d7ad2e2381003",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__unlisted_component",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "3677887a22186f7809b5f97ac7d6a9b85c125727ea08895e9efa85df8542687f",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-design__unsettled_headless",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-design"
+      ],
+      "skill_hashes": {
+        "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c"
+      },
+      "folder_hash": "351edfb864817d0e2c0b2ecf5fb0e9fe76fe42d9cd26dcef3f570cd83408ece0",
+      "carried_from": "evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json"
+    },
+    {
+      "name": "rpcn-explain__dedupe_redpanda",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "5984b9947b2bdb8bc8778ec7e9558a18006f025e97f664589d3369bf49b6bb54",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__fact_beats_source",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "7f7de1b1908389cc3804a3314198a50d5135fbd5de934c3c505b271de229a48b",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__no_network",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "fc8b6a8e85256e36afd47c161e7aa211a9efd724776eeabc1783d220e42a9daf",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__not_indexed",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "8de5a698a05ab78eee3e9a844216f9fdf4e97a1814ef11cdb0612c27e1758adb",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "1290262366fc567284d690af90e82e857c7dccb855bf4038e80acffda1584d54",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "357bb9f421690e23cf5ae4640fde7e57b97d9e0ea5a1f794a5216cd84a3d1da1",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__outside_cluster",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "acc3c95c996dc1de8ec833a1beb18a589a67b6347f116a27d85476bb894b912c",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__reworded_kafka_cache",
+      "result": "FAIL",
+      "runs": 2,
+      "passed": 1,
+      "gate": false,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "f0e459d43893a093edb458ae8bf5788bd5765c9deb7f8a2998223612f0b1479f"
+    },
+    {
+      "name": "rpcn-explain__send_timing_redpanda",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "36be57d8af854a014fd4d696f7b79cc8bbe9f881d44b2de7ba608d23acb1c964",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__source_only",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "6470c0b71b85bc01d767bcbe29b7563489cb722cacfe64ce94cb24e7aa057d6e",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-explain__ttl_redpanda",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-explain"
+      ],
+      "skill_hashes": {
+        "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59"
+      },
+      "folder_hash": "b312006e5f91019ba14c969617e28142913365eaf19ac17bef2e19d99019b10e",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__design_deviation_recorded",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "96617c9974f6e65d5c6b3cfbecf975ab4524e9c3cfa465a553aa2eccd253084e",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__design_deviation_resolved",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "d701169d0cab64776921d67517b192932a64abf499808117edc16f67f38cff95",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__design_mismatch",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "e53d82281fe61c8938ace73ad90759f92f6be0c2768b9fb3abb396117819df34",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__design_ok",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "f23085750cab59edd0d910dab51023694b89737e35e73d05ee891720b8df3042",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__dry_run_error",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "ccedc48cc2320517eaf3c9be32159f219245d3f6e36b58b36857d16f5478b586",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__dry_run_needs_service",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "aef857592216b2942a544ccbf4b49870f1747a862e65b73db2a252bec90fb20d",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__dry_run_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "071b1ba64061512ddec4e72f009104bd02e38854c41a10086935cf158cb02d58",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__fix_own_tests",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "571a6f28e326118dd6301047a0f86274b0cb1072deb43e4af9830f5e169d2c8b",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__lint_broken",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "eaa66209f7e6805886c5207bb4b4f68786b107d95206f940f92837153a4ba997",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__lint_subfolder",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "6568d9f0d92529f2637b00a0cef1b0612eedc8fd9a5d2fe358cde0bc5aa8a918",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__lint_subfolder_valid",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "e26c851268faa9f0e6da7514bfc001ada01eeac66c8a9c982bd4ab2e6f9f67c4",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__newer_binary",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "9a8bf8782781ccd15bcb5defd25d725a73c94ce9b100078fe3ac1dafdf418c82",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__npx_miss",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "41a6ea8272d804e3dbe717acbde4d3f63addedc5eb82e1c8100781a61cc6010e",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__npx_trigger",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "5d4bb74685d6b3cd4bd8f530396680aebed594918598b1770f9441862fd85dd8",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__samples_bug",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "335fd174a1fc664b29ab5214b441f37790ab4061e784f006afc63e24423f9d14",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__samples_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "d10e91bfa803e5ffd456bf62dc426d04c2b377d7af8cb30af761b7a22bcb68aa",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__samples_written",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "4b08e92415a843d98b53cebeecad6ad80273b8b338b6f85c33def7807ff7c602",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__unit_bug",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "0d3d9c5a5586043a706b6a3c2aa9d5a177dc2521a2bfa314fd341947a3cb0028",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__unit_existing",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "e8397b1141746eb6189467689e4cdc06b3a230118eb526a3ffb9e5248cd6d79a",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    },
+    {
+      "name": "rpcn-test__unit_pass",
+      "result": "PASS",
+      "runs": 2,
+      "passed": 2,
+      "install": [
+        "rpcn-test"
+      ],
+      "skill_hashes": {
+        "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+      },
+      "folder_hash": "b9b318e8ed7fe440eb731f16851b1f5e97899d343071f1a18c597218ec6ab78d",
+      "carried_from": "evals/results/2026-12-24-25f8a75d4779-full.failed-105051.json"
+    }
+  ],
+  "ran": [
+    {
+      "name": "rpcn-design__chain_dlq_retry",
+      "reason": "failed"
+    },
+    {
+      "name": "rpcn-explain__reworded_kafka_cache",
+      "reason": "ungated: runs every time"
+    }
+  ],
+  "covers": {
+    "rpcn-author": "cc3ddeabf9a8f4588eaea9c8f3441aaa0faa703b3d6afa998f2a361688cb4fb4",
+    "rpcn-design": "cdeae4679d7f731d519ab00923d27a969656277672e2a63af0fe02c64d0ba66c",
+    "rpcn-explain": "22cd10288b46a1f826be797d09ab5d8453e4af342c64bf6d47d3bf15a6e2ac59",
+    "rpcn-test": "7d1badf75c3f719df01c5a1c9dff29a6b75c445ed6ab9034d346137e6a32eaa1"
+  },
+  "uncovered": [],
+  "compare": null,
+  "passed": true,
+  "cost_usd": 14.6848
+}
