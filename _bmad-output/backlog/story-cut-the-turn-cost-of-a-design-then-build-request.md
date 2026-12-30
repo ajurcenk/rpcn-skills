@@ -35,3 +35,4 @@ Verify: a named target, for example 30 turns or fewer on dupes_build, is met in 
 - Open question: whether sharing a `list` result across skills in one session fits AD-4; settle with Winston if a cut needs it.
 - Open question: the target, set once the breakdown is known.
 - Risk low: a cost change; the scenarios guard behaviour.
+- Added 2026-12-30: the Redpanda Connect plugin builds a pipeline from a scaffold (`rpk connect create <inputs>/<processors>/<outputs>`, `--small`) before filling in fields; its build arm took 15–20 turns. Consider a scaffold in rpcn-author as one of the cuts.

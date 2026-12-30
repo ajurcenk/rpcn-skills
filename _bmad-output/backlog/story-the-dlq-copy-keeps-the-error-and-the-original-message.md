@@ -35,3 +35,4 @@ Verify: every field used is proved on 4.100.0 and 4.123.0 (AD-15). A bounded run
 - The test plan says to change one rule at a time and rerun all scenarios.
 - Open question: this reverses a deliberate rule, added so that notes don't claim metadata that was never tested. It needs proof on both pins and Winston's view on whether it changes the design note format (AD-6).
 - Open question: DLQ systems with no headers (a file): wrap the message with the error, or write the error beside it.
+- Added 2026-12-30: in the scoped eval record of 2026-12-30 (`evals/results/2026-12-30-895c90f7a0f4-scoped.failed-162339.json`), `rpcn-design__chain_dlq_retry` failed 1 of 2: the note said the DLQ copy keeps its error, rpcn-author set `meta error` but the `redpanda` output passes no metadata, and rpcn-test reported the mismatch.

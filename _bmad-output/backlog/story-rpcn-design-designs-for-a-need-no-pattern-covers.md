@@ -58,3 +58,6 @@ Verify:
 - Open question: the exact line for a pick that is not from a pattern, e.g. `[non-blocking] <the question>? Picked: <the pick> — not a pattern: <reason>.`
 - Open question: retries before the DLQ (from story 30): which sinks count as able to fail briefly, the default count and backoff, and whether they follow the request's latency limit.
 - The spine (AD-16, how rpcn-design settles a question) needs a line, settled with Winston before the build.
+- Added 2026-12-30: the Redpanda Connect plugin's recipes cover flow shapes our patterns don't (content-based routing, multicast, Kafka replication, a stateful counter, window aggregation, rate limiting, custom metrics). This story's rule handles them by reasoning; whether some become patterns later is an open question.
+- Added 2026-12-30: add a durability point to `designer-plan/rpcn-design__designer_s3_build` (`any_of` `sqlite` or `buffer` in `pipeline.yaml`), so the score checks what the judge checks.
+- Added 2026-12-30: the benchmark scoring fix for buffered pipelines is on the test project's branch `runner-buffer-fix`; use it for this story's benchmark runs, and merge it before the next full eval record.
