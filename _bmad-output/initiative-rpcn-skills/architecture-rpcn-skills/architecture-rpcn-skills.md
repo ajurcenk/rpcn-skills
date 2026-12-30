@@ -7,7 +7,7 @@ paradigm: 'pipes-and-filters over a file-based artifact chain, with one binary a
 scope: 'The RPCN Skills plugin repo: seven lifecycle skills and rpcn-explain, their shared files, hand-off files, evals, CI and release'
 status: final
 created: '2026-10-22'
-updated: '2026-12-23'
+updated: '2026-12-30'
 binds: [R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R15, R16, R17, R18, R19, R20, R23]
 sources:
   - _bmad-output/initiative-rpcn-skills/initiative-rpcn-skills.md
@@ -387,6 +387,7 @@ flowchart LR
     4. **The Redpanda Docs MCP**, only when the client has it: prose, examples, Cloud support and licence flags. Never required. Not used in v1, since evals can't rely on it: a later story adds it, and the `docs` label is unused until then.
 
     The model's own memory is never a source, in any skill: a sibling that can't settle a component's behaviour from its references or the binary records it as an open question that names `rpcn-explain`. `rpcn-explain`'s `shared.txt` lists every facts file and failure-modes source. A curated fact outside its range ranks below source at the user's tag. On a conflict, the higher source wins, and the answer says so.
+  - **Design measures:** the patterns come first. For a need the request states that no pattern covers, a sibling may pick a measure from the request itself (the risk, the requirement it threatens, the options a requirement rules out) and checks its components and fields on the binary. A measure is a recommendation (AD-15): any behaviour it relies on comes only from the sources above, else it is an open question that names `rpcn-explain`. The note marks such a pick as not a pattern.
   - **Labels:** every claim says how it is known, as one of `binary <version>`, `curated fact <low>–<high>`, `source <repo> <tag>`, `docs <URL> <date>`, or `not known`. A question nothing settles gets `not known` and what would settle it, never a guess. A path the index or `--path` can't reach is `not known`.
   - **Gaps:** the reply for a `not known` claim names what would settle it and offers a ready-to-paste GitHub issue text, which the user may file. Nothing is logged locally or filed automatically. Maintainers turn reported gaps into eval cases and fact stories.
   - **Outside systems:** a run that touches the user's brokers, databases or cloud stores is offered with its exact config and never done unasked. Without network, the answer comes from the binary and the curated facts, and names what it could not check.
