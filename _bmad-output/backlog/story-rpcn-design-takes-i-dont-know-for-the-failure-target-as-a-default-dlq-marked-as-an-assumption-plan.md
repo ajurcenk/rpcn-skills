@@ -110,3 +110,5 @@ Verification after the patches: validator and `sync_shared.py --check` exit 0; `
 - the four new scenarios;
 - per retro A2: `ask_failure_open`, `pattern_default_dlq`, `headless_drop`, `unsettled_headless`, `ask_answered`, `ask_go_ahead`, `chain_dlq_retry`, `pattern_dlq_retry`;
 - `designer-plan/rpcn-design__designer_s3_build`, copied into `scenarios/` for the run and removed after (ours arm: the `assumption` point in each run, the same DLQ in each pipeline).
+
+**Smoke run result (2026-12-30, 4.123.0):** all 13 scenarios PASS 2/2, $24.96 (`../rpcn-test-skills/runs/20261230-152426/`). The four new scenarios and the eight existing ones pass. `designer_s3_build` (four arms, runner fix 6412af5 in place): ours 8.00/8 in both runs (was 6.33 on 2026-12-30) and wins on score; connect-plugin 7.50, skills-repo 7.00, bare 7.00. The judge still ranks ours last (skills-repo > bare > connect-plugin > ours): no durable buffer, 3 retries then a local file. That is story 29.
