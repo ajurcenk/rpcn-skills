@@ -3,7 +3,7 @@ title: 'rpcn-design takes "I don''t know" for the failure target as a default DL
 type: 'feature'
 ticket: '28'
 created: '2026-12-30'
-status: 'built'
+status: done
 baseline_revision: '720702bde06e69742bf3d6116485af853278e41f'
 route: 'full'
 route_source: 'auto'

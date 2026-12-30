@@ -3,7 +3,7 @@ title: 'rpcn-design asks a component question only when nothing settles it'
 type: 'bugfix'
 ticket: '16'
 created: '2026-12-24'
-status: 'built'
+status: done
 baseline_revision: '43550f9377eb0970543ab5b6cab33eda9aae68d0'
 route: 'full'
 route_source: 'auto'

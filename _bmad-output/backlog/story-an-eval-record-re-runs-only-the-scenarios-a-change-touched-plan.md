@@ -3,7 +3,7 @@ title: 'An eval record re-runs only the scenarios a change touched'
 type: 'feature'
 ticket: '14'
 created: '2026-12-23'
-status: 'built'
+status: done
 baseline_revision: '5e4def1a703cab504d3357d4366fab73c28e6c41'
 route: 'full'
 route_source: 'auto'
