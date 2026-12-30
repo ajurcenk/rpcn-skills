@@ -3,7 +3,7 @@ title: 'rpcn-design designs for a need no pattern covers'
 type: 'feature'
 ticket: '29'
 created: '2026-12-30'
-status: 'built'
+status: done
 baseline_revision: 'bdbb3d94d350dacf5cdf56add32159374097991b'
 route: 'full'
 route_source: 'auto'
