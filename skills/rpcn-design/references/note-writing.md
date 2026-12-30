@@ -87,7 +87,10 @@ request calls for, and only those, write what its entry's **Note** says in
 its section and add its **Components** rows. A pattern the request doesn't
 call for stays out: no `retry` without a retry asked for, no `switch`
 without processing failures to route, no `dedupe` without repeats to drop,
-no batching without a batch size.
+no batching without a batch size. A risk the request states in its own words
+that no pattern covers gets a measure from `patterns.md`, "When no pattern
+fits" (such as a `retry` for a stated no-loss, or a `sqlite` buffer), and
+nothing else does.
 
 ## Error handling
 
@@ -99,14 +102,15 @@ Say, in plain sentences, what happens to a message that fails:
   (`questions.md`; interactive asks it first), it is `[blocking]` in
   both modes, as `patterns.md` pattern 1 says: no DLQ or `fallback` is
   added, the section says the failure target is open, and the note is
-  `draft`. A DLQ asked for without a name, an interactive pick the user
+  `draft`. A failure target or delivery guarantee that a "When no pattern fits" measure settles is not open (`patterns.md`: the outage
+  case settles failed writes). A DLQ asked for without a name, an interactive pick the user
   accepted, or a failure target left to the skill ("I don't know", "up to
   you": `questions.md`, "A choice left to you") keeps the default DLQ
   instead, written as a `[non-blocking]` open decision (the last with the
   assumption line, `— an assumption: it was left to me.`), and the note
   stays ready.
 - **The retries:** only when the request asks for them, as `patterns.md`
-  pattern 3 says.
+  pattern 3 says, or as a measure ("When no pattern fits").
 - **Where each kind of failure goes,** as intent, in the request's
   words: such as "orders that fail processing or can't be delivered go
   to `orders.dlq`". Failed writes are pattern 1 and processing failures
@@ -126,8 +130,11 @@ Headless never asks; interactive asks first (`questions.md`). For every
 choice still open that changes the design, pick the answer and write it in:
 
 - `[non-blocking] <the question>? Picked: <the pick>.` Use a pick in its
-  section as if the request had said it. Headless: each pick also goes in
-  the status block's `open_questions` as `Assumed: <pick> (<question>)`.
+  section as if the request had said it. A measure no pattern holds ends
+  `— not a pattern: <reason>.` instead of `.` (`patterns.md`, "When no
+  pattern fits"); no other pick says `not a pattern`. Headless: each pick
+  also goes in the status block's `open_questions` as `Assumed: <pick>
+  (<question>)`.
 - `[blocking] <the question>.` only for:
   - a part of the flow that no listed component fits (Step 4);
   - a failure target or delivery guarantee nothing settles, in either
@@ -135,7 +142,9 @@ choice still open that changes the design, pick the answer and write it in:
     "I don't know", is a `[non-blocking]` pick: "A choice left to you"). Then no DLQ or
     `fallback` is added for it. Headless, the failure target's line may
     suggest the default: `[blocking] Where do failed messages go?
-    (Suggested: <the DLQ>.)`
+    (Suggested: <the DLQ>.)` A failure target or delivery guarantee that a "When no pattern fits" measure settles is not open (the outage
+    measure settles failed writes, and delivery as at-least-once; the
+    brief-failure case's DLQ is pattern 1's).
   - a component behaviour the request relies on that nothing settles:
     `[blocking] <the exact question>? (ask rpcn-explain).` (`questions.md`,
     "A component question nothing settles").

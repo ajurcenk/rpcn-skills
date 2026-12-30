@@ -3986,6 +3986,122 @@ class RealBinaryCommandsTest(unittest.TestCase):
                 self._run_pattern(b, "retry_own", config(own), ['{"id":"a"}'])
                 self.assertEqual(hits[0], want, own or "the default retries")
 
+    def test_measure_sqlite_buffer_keeps_a_message_across_a_restart(self) -> None:
+        """patterns.md ("When no pattern fits", the outage case), story 29: a
+        `sqlite` buffer keeps a message its output never took across a killed
+        process, the next run on the same file delivers it once, and a run after
+        that delivers nothing, so the message left the buffer once the output
+        took it. Each run reads stdin and is started on the binary directly,
+        since a bounded `run` can't show a restart."""
+        db = self.tmp / "queue.db"
+        log = self.tmp / "buffer.log"
+
+        def config(output: str) -> str:
+            # the logs go to stdout unless sent to a file
+            return (
+                "logger:\n  level: debug\n  format: logfmt\n"
+                f"  file:\n    path: {log}\n    rotate: false\n"
+                "http:\n  enabled: false\n"
+                "shutdown_timeout: 1s\n"
+                "input:\n  stdin: {}\n"
+                f"buffer:\n  sqlite:\n    path: {db}\n"
+                f"output:\n{output}"
+            )
+
+        def start(b: str, name: str, output: str) -> subprocess.Popen:
+            path = self.tmp / f"{name}.yaml"
+            path.write_text(config(output))
+            return subprocess.Popen(
+                [b, "run", str(path)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, text=True, cwd=self.tmp,
+            )
+
+        def wait_for(pred, seconds: float = 20.0) -> bool:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                if pred():
+                    return True
+                time.sleep(0.05)
+            return False
+
+        def drain(b: str, name: str) -> list[str]:
+            out = self.tmp / f"{name}.jsonl"
+            out.unlink(missing_ok=True)  # the file output appends
+            proc = start(b, name, f"  file:\n    path: {out}\n    codec: lines\n")
+            try:
+                wait_for(lambda: out.exists() and out.read_text().strip(), 5.0)
+                proc.stdin.close()
+                proc.wait(timeout=30)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+            return out.read_text().splitlines() if out.exists() else []
+
+        for b in self.each():
+            for p in self.tmp.glob("queue.db*"):
+                p.unlink()
+            log.unlink(missing_ok=True)
+            # run 1: the output refuses every write (logged at debug as
+            # "Rejecting message: sink down"); the process is killed with the
+            # message still unsent, after the output has failed on it
+            proc = start(b, "down", "  reject: 'sink down'\n")
+            try:
+                proc.stdin.write('{"id":"a"}\n')
+                proc.stdin.flush()
+                self.assertTrue(wait_for(lambda: log.exists() and "sink down" in log.read_text()),
+                                "the output never failed on the message")
+            finally:
+                proc.kill()
+                proc.wait()
+                proc.stdin.close()
+            # run 2: the same file, an output that takes it, no new input
+            self.assertEqual(drain(b, "back"), ['{"id":"a"}'])
+            # run 3: the message was removed once the output took it
+            self.assertEqual(drain(b, "again"), [])
+
+    def test_measure_retry_with_no_limit_retries_until_the_output_takes_it(self) -> None:
+        """patterns.md ("When no pattern fits", both cases), story 29: the
+        `retry` output's `max_retries` defaults to 0 and `backoff.max_elapsed_time`
+        to 0s (no time limit), and with them it keeps sending
+        a message to an output that fails (a local server answering 500 five
+        times) until the output takes it (the sixth post, 200), and the run
+        ends with the message delivered once."""
+        hits: list[str] = []
+
+        class FailFiveTimes(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                hits.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
+                self.send_response(500 if len(hits) <= 5 else 200)
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FailFiveTimes)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        config = (
+            "logger:\n  level: none\n"
+            "input:\n  stdin: {}\n"
+            "output:\n  retry:\n        max_retries: 0\n"
+            "        backoff:\n          initial_interval: 10ms\n          max_interval: 20ms\n"
+            "        output:\n          http_client:\n"
+            f"            url: http://127.0.0.1:{port}/\n            verb: POST\n"
+            "            retries: 0\n"
+        )
+        for b in self.each():
+            code, out = self.check(b, "fields", "outputs", "retry")
+            self.assertEqual(code, 0, out)
+            fields = {f["path"]: f for f in out["data"]["fields"]}
+            self.assertEqual(fields["max_retries"].get("default"), 0)
+            self.assertEqual(fields["backoff.max_elapsed_time"].get("default"), "0s")
+            hits.clear()
+            self._run_pattern(b, "retry_forever", config, ['{"id":"a"}'])
+            self.assertEqual(hits, ['{"id":"a"}'] * 6)
+
     def test_fact_dedupe_description_warns_at_least_once(self) -> None:
         """The `dedupe` processor's description, as the binary reports it, warns
         that a distributed cache voids at-least-once delivery: it keeps a key

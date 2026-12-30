@@ -46,7 +46,7 @@ Verify:
    **Given** a request that states a risk to a requirement it also states, and no pattern covers it ("the destination is sometimes unavailable" with "data loss is not acceptable")
    **When** rpcn-design writes the note
    **Then** the note names the risk and the requirement in its section, picks a measure after ruling out the options that break a requirement, and writes `[non-blocking] <the question>? Picked: <the pick> — not a pattern: <reason>.` in Open decisions
-   **And** a risk the request neither states nor plainly implies gets no measure
+   **And** a risk the request doesn't state in its own words gets no measure, even one the skill can infer, and a section a pattern covers takes no `not a pattern` pick
 
 3. **The pick is checked on the binary**
    **Given** a measure picked under criterion 2
@@ -119,6 +119,7 @@ Verify:
 - Added 2026-12-30: the benchmark scoring fix for buffered pipelines is on the test project's branch `runner-buffer-fix`; use it for this story's benchmark runs, and merge it before the next full eval record.
 - Decision (2026-12-30, approved by the user): the new step lives in `patterns.md` ("When no pattern fits"), and its intro line "Name each pattern the request calls for, and only those" points at it; SKILL.md is untouched.
 - Decision (2026-12-30, approved by the user): only a risk the request states or plainly implies gets a measure (criterion 2); no extras the request doesn't call for.
+- Decision (2026-12-30, the user, after the smoke run): tightened to a risk the request states in its own words; "plainly implies" is dropped. In the smoke run `chain_ordering` run 2 added two `not a pattern` picks for risks the request never stated (topic keying, the gap a DLQ'd order leaves) to a design patterns 1 and 6 cover.
 - Decision (2026-12-30, approved by the user): the line is `[non-blocking] <the question>? Picked: <the pick> — not a pattern: <reason>.`
 - Decision (2026-12-30, approved by the user): brief-failure retries use pattern 3's default count (3) and the `retry` output's backoff defaults; a latency limit shorter than that cuts the count, and the note says so.
 - Decision (2026-12-30, approved by the user): the buffer's file path is a `[non-blocking]` pick (`${BUFFER_PATH:./<name>.buffer.db}`); disk-full behaviour and batching through the buffer are stated only if a proved fact covers them, else as `(ask rpcn-explain)` items (criterion 4).

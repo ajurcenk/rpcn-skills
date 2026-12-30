@@ -42,7 +42,12 @@ the failure target): only an ask nothing settles is left open. In
 describe mode (`describe.md`), the config's settings also answer an ask,
 as that file's "The four asks, from the config" says.
 
-Ask nothing else, but a component question nothing settles (below). Every
+Ask nothing else, but a component question nothing settles (below). A
+risk the request states in its own words that no pattern covers is not
+an ask: `patterns.md`, "When no pattern fits", picks its measure. In its
+outage case the measure settles where failed writes go (they are retried
+until taken); a request that processes messages still has the failure
+target for messages that fail processing, asked or settled as today. Every
 other choice (a retry count, a cache, a batch size, a file name) gets its
 default from `patterns.md` or
 `note-writing.md`. Never ask what the binary (Steps 3 and 4) or the
@@ -149,7 +154,9 @@ four asks"), or the request says it isn't decided:
   In describe mode, no Suggested destination: the config names none.
   Add no component for it: no DLQ output and no `fallback` row for an
   open failure target. Its section says the choice is open (see Open
-  decisions).
+  decisions). A failure target or delivery guarantee that a "When no pattern fits" measure settles is not open (the outage measure
+  settles failed writes, and delivery as at-least-once; the brief-failure
+  case's DLQ is pattern 1's).
 - **Ordering or the idempotency key** changes one setting or one
   processor, so the pick is safe to build on: write it as `[non-blocking]
   <the question>? Picked: <the pick>.` in this file's words (`Picked: no
@@ -225,7 +232,8 @@ asks": one left to you is settled as "A choice left to you" says (the
 failure target and delivery picks marked as an assumption). Then apply "A
 choice left open" to each one nothing settles: an undecided failure target
 or delivery guarantee, or one the request says nothing about, is
-`[blocking]` and the note is `draft`; ordering or the idempotency key gets
+`[blocking]` and the note is `draft` (unless a "When no pattern fits"
+measure settles it, as "A choice left open" says); ordering or the idempotency key gets
 its pick as `[non-blocking]`. A component question nothing settles is as above. Every
 other choice gets its default. Write the note, and end with the status
 block (a `draft` note still ends `complete`, but one with a `[blocking]`
