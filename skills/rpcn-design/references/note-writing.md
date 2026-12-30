@@ -99,9 +99,12 @@ Say, in plain sentences, what happens to a message that fails:
   (`questions.md`; interactive asks it first), it is `[blocking]` in
   both modes, as `patterns.md` pattern 1 says: no DLQ or `fallback` is
   added, the section says the failure target is open, and the note is
-  `draft`. A DLQ asked for without a name, or an interactive pick the
-  user accepted, keeps the default DLQ instead, written as a
-  `[non-blocking]` open decision, and the note stays ready.
+  `draft`. A DLQ asked for without a name, an interactive pick the user
+  accepted, or a failure target left to the skill ("I don't know", "up to
+  you": `questions.md`, "A choice left to you") keeps the default DLQ
+  instead, written as a `[non-blocking]` open decision (the last with the
+  assumption line, `— an assumption: it was left to me.`), and the note
+  stays ready.
 - **The retries:** only when the request asks for them, as `patterns.md`
   pattern 3 says.
 - **Where each kind of failure goes,** as intent, in the request's
@@ -128,7 +131,8 @@ choice still open that changes the design, pick the answer and write it in:
 - `[blocking] <the question>.` only for:
   - a part of the flow that no listed component fits (Step 4);
   - a failure target or delivery guarantee nothing settles, in either
-    mode (`questions.md`, "A choice left open"). Then no DLQ or
+    mode (`questions.md`, "A choice left open"; one left to the skill,
+    "I don't know", is a `[non-blocking]` pick: "A choice left to you"). Then no DLQ or
     `fallback` is added for it. Headless, the failure target's line may
     suggest the default: `[blocking] Where do failed messages go?
     (Suggested: <the DLQ>.)`

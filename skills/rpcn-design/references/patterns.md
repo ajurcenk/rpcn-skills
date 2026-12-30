@@ -41,11 +41,16 @@ Building the chain is rpcn-author's job.
   `[blocking] Where do failed messages go?` Headless, the question may
   suggest the default: `[blocking] Where do failed messages go?
   (Suggested: <the DLQ>.)`
-  The default DLQ is a `[non-blocking]` pick, and the note stays ready, in
-  two cases: a DLQ asked for without a name ("failed messages go to a
-  dead-letter topic"), and an interactive pick the user accepted. Its line
-  is exactly `[non-blocking] Where do failed messages go? Picked: <the
-  DLQ> — the request named none.`
+  The default DLQ is a `[non-blocking]` pick, written as if named, and
+  the note stays ready, in three cases:
+  - a DLQ asked for without a name ("failed messages go to a dead-letter
+    topic"): its line is exactly `[non-blocking] Where do failed messages
+    go? Picked: <the DLQ> — the request named none.`
+  - an interactive pick the user accepted: the same line;
+  - a failure target left to the skill ("I don't know", "up to you":
+    `questions.md`, "A choice left to you"): its line is exactly
+    `[non-blocking] Where do failed messages go? Picked: <the DLQ> — an
+    assumption: it was left to me.`
 - **Note (Error handling):** the DLQ destination by name, and that a
   message the sink fails to take goes there. Say nothing about what the
   DLQ copy carries (no `fallback_error`, no metadata) unless the request

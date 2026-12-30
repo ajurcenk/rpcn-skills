@@ -32,9 +32,11 @@ table or file answers the failure target, and so does a DLQ asked for
 without a name ("a dead-letter topic": its name is the pattern 1 default,
 a `[non-blocking]` pick); a DLQ or retries also answer the
 delivery guarantee (at-least-once); "drop" or "log and drop" answers both
-(at-most-once, no DLQ). A request that says a choice isn't decided yet
-("we haven't decided where failed messages go") has left it open: don't
-ask it (see "A choice left open"). The same inferences hold for an answer
+(at-most-once, no DLQ). A request that leaves a choice to you ("I don't
+know", "no idea", "you decide", "up to you", "whatever is usual") settles
+it with your pick (see "A choice left to you"); one that says a choice
+isn't decided yet ("we haven't decided where failed messages go") has left
+it open (see "A choice left open"). Ask neither. The same inferences hold for an answer
 given in a round (a named DLQ answers delivery; "at-most-once" answers
 the failure target): only an ask nothing settles is left open. In
 describe mode (`describe.md`), the config's settings also answer an ask,
@@ -74,8 +76,9 @@ At most two short rounds, after Steps 1 to 4 and before Step 5 writes:
   with your pick first and labelled `(My pick)`, each with a one-line
   description, single choice. Read each answer, a chosen option or free
   text (an "Other" choice), as you would a typed reply: "After the
-  answers" and "A choice left open" apply as written, so a "go ahead" is
-  a pick and "not decided" or a skipped ask is left open. Don't stop:
+  answers", "A choice left to you" and "A choice left open" apply as
+  written, so a "go ahead" is a pick, "I don't know" is left to you, and
+  "not decided" or a skipped ask is left open. Don't stop:
   apply the answers, ask round 2 the same way only if an answer raised a
   new question, then write. Where no question tool is offered (a
   subagent, `claude -p`), use the numbered list and stop, as above.
@@ -99,12 +102,44 @@ and 4) before Step 5 writes.
   (`patterns.md` pattern 1). The note stays ready. A request that already
   says to go ahead with your picks is that answer for every open ask: ask
   nothing, and write.
+- **"I don't know"**, "up to you" or the like: see "A choice left to
+  you"; for the failure target and delivery, the line says the pick is an
+  assumption.
+
+## A choice left to you
+
+In both modes. The request, or a round 1 answer, says the user doesn't
+know or leaves the choice to you: "I don't know", "no idea", "you
+decide", "up to you", "whatever is usual" ("where failed messages go: I
+don't know"). That settles the ask with your pick, as an assumption; it
+is never asked:
+
+- **The failure target** is the pattern 1 default, written in Error
+  handling and Components (the `fallback` row and the DLQ output) as if
+  the request had named it. Its line in Open decisions is exactly
+  `[non-blocking] Where do failed messages go? Picked: <the DLQ> — an
+  assumption: it was left to me.` When the request leaves delivery
+  unsaid, that DLQ also answers delivery (at-least-once), with no
+  delivery line.
+- **The delivery guarantee** is at-least-once, its line exactly
+  `[non-blocking] Delivery: at-least-once or at-most-once? Picked:
+  at-least-once — an assumption: it was left to me.` When both are left
+  to you, write both lines.
+- **Ordering or the idempotency key** gets its plain pick line, as in "A
+  choice left open" (`Picked: no dedupe.`), with no assumption suffix.
+
+The note stays ready. Headless, each pick also goes in `open_questions`
+as `Assumed: …` (`note-writing.md`, Open decisions). This is not "go
+ahead": that accepts a pick already shown, or a request that says to go
+ahead with your picks, and keeps the line in "After the answers".
 
 ## A choice left open
 
-In both modes. Interactive: the user skips an ask, says it isn't
-decided, or the request says so. Headless: nothing in the request (in describe mode, or the
-config) settles the ask (by the inferences in "The four asks"):
+In both modes. Interactive: the user skips an ask, says it isn't decided
+("we haven't decided where failed messages go yet", "we'll decide
+later"), or the request says so. Headless: nothing in the request (in
+describe mode, or the config) settles the ask (by the inferences in "The
+four asks"), or the request says it isn't decided:
 
 - **The failure target or the delivery guarantee** changes components (a
   DLQ output, a `fallback`). Write it as `[blocking] <the question>.` in
@@ -186,10 +221,12 @@ settles it (`rerun.md`, "An rpcn-explain answer").
 Never ask: the rounds and "After the answers" don't apply. Settle each of
 the four asks from the request alone (in describe mode, or the
 config), by the inferences in "The four
-asks", then apply "A choice left open" to each one nothing settles: an
-open failure target or delivery guarantee is `[blocking]` and the note is
-`draft`; ordering or the idempotency key gets its pick as
-`[non-blocking]`. A component question nothing settles is as above. Every
+asks": one left to you is settled as "A choice left to you" says (the
+failure target and delivery picks marked as an assumption). Then apply "A
+choice left open" to each one nothing settles: an undecided failure target
+or delivery guarantee, or one the request says nothing about, is
+`[blocking]` and the note is `draft`; ordering or the idempotency key gets
+its pick as `[non-blocking]`. A component question nothing settles is as above. Every
 other choice gets its default. Write the note, and end with the status
 block (a `draft` note still ends `complete`, but one with a `[blocking]`
 decision naming rpcn-explain ends `blocked`).
