@@ -35,3 +35,4 @@ Verify: the dupes_build scenario's ours runs retry before the DLQ in 3 of 3 runs
 - Open question: which destinations count as able to fail briefly; a local file or stdout does not.
 - Open question: the default count and backoff, and whether they follow the request's latency limit (5 seconds in dupes_build).
 - Related: story 29 covers a destination that is down for longer, with no cap on retries.
+- Dropped (2026-12-30, the user): merged into story 29, "rpcn-design designs for a need no pattern covers" (`story-rpcn-design-designs-for-a-need-no-pattern-covers.md`), which covers retries before the DLQ as one of its two cases.
